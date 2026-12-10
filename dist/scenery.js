@@ -1,58 +1,71 @@
 import { seededRandom,vegetationDensity } from './landscape.js';
-import { spawnOnLand,findRoute,canTraverse } from './navigation.js';
+import { spawnOnLand,findRoute,canTraverse,nearestNavigable } from './navigation.js';
 import { isWalkable } from './terrain.js';
 const dot=(a,b)=>a.reduce((v,x,i)=>v+x*b[i],0);
 const normalize=p=>{const d=Math.hypot(...p);return p.map(v=>v/d);};
 const distance=(a,b)=>Math.acos(Math.max(-1,Math.min(1,dot(a,b))));
 const interpolate=(a,b,t)=>{const d=distance(a,b);if(d<1e-8)return [...b];return normalize(a.map((x,i)=>(x*Math.sin((1-t)*d)+b[i]*Math.sin(t*d))/Math.sin(d)));};
-// A single rooted network grows by attaching every branch to an existing road.
-const roundedPath=(polyline,seed)=>{
-  const controls=[polyline[0]];
-  for(let i=1;i<polyline.length-1;i++){
-    const a=polyline[i-1],corner=polyline[i],b=polyline[i+1],before=distance(a,corner),after=distance(corner,b);
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const ROAD_CLEARANCE=.018;
+const roadRoute=(a,b,seed)=>findRoute(a,b,seed,ROAD_CLEARANCE);
+const roundedPath=(polyline,seed,closed=false)=>{
+  const corners=closed?polyline.slice(0,-1):polyline,controls=closed?[]:[corners[0]];
+  for(let i=closed?0:1;i<(closed?corners.length:corners.length-1);i++){
+    const a=corners[(i-1+corners.length)%corners.length],corner=corners[i],b=corners[(i+1)%corners.length],before=distance(a,corner),after=distance(corner,b);
     if(before<1e-7||after<1e-7)continue;
-    let trim=Math.min(.09,before*.35,after*.35),curve=null;
+    let trim=Math.min(.18,before*.42,after*.42),curve=null;
     for(let attempt=0;attempt<10;attempt++,trim*=.5){
       const start=interpolate(corner,a,trim/before),end=interpolate(corner,b,trim/after),candidate=[];
-      for(let j=0;j<=48;j++){const t=j/48;candidate.push(normalize(start.map((v,k)=>(1-t)*(1-t)*v+2*(1-t)*t*corner[k]+t*t*end[k])));}
-      if(candidate.every((p,j)=>isWalkable(p,seed)&&(!j||canTraverse(candidate[j-1],p,seed)))){curve=candidate;break;}
+      for(let j=0;j<=32;j++){const t=j/32;candidate.push(normalize(start.map((v,k)=>(1-t)*(1-t)*v+2*(1-t)*t*corner[k]+t*t*end[k])));}
+      if(candidate.every((p,j)=>isWalkable(p,seed)&&(!j||canTraverse(candidate[j-1],p,seed,ROAD_CLEARANCE)))){curve=candidate;break;}
     }
     controls.push(...(curve||[corner]));
   }
-  controls.push(polyline[polyline.length-1]);
+  controls.push(closed?controls[0]:corners[corners.length-1]);
   const points=[controls[0]];
   for(let i=1;i<controls.length;i++){
     const from=points[points.length-1],to=controls[i],d=distance(from,to);if(d<1e-7)continue;
-    const steps=Math.max(1,Math.ceil(d/.004));for(let j=1;j<=steps;j++)points.push(interpolate(from,to,j/steps));
+    const steps=Math.max(1,Math.ceil(d/.0015));for(let j=1;j<=steps;j++)points.push(interpolate(from,to,j/steps));
   }
+  points[points.length-1]=[...(closed?points[0]:corners[corners.length-1])];
   return points;
 };
-export const generateRoads=(seed,home)=>{
-  const pending=Array.from({length:28},(_,i)=>({id:i,p:spawnOnLand(8000+i,seed)})),roads=[],network=[{p:[...home],road:-1,index:0}];
-  while(pending.length){
-    let best=null;
-    for(let i=0;i<pending.length;i++)for(const anchor of network){const d=distance(pending[i].p,anchor.p);if(!best||d<best.d)best={i,anchor,d};}
-    const target=pending.splice(best.i,1)[0],junction=best.anchor;
-    let start=junction.p,guide=null;
-    if(junction.road>=0){
-      const parent=roads[junction.road].points,choices=[parent[Math.max(0,junction.index-10)],parent[Math.min(parent.length-1,junction.index+10)]];
-      guide=choices.filter(p=>distance(start,p)>.005).sort((a,b)=>distance(a,target.p)-distance(b,target.p))[0];
-      if(guide)guide=interpolate(start,guide,Math.min(1,best.d*.3/distance(start,guide)));
-    }
-    let route=findRoute(guide||start,target.p,seed);
-    if(guide&&route?.length){
-      const incoming=normalize(guide.map((v,j)=>v*dot(start,guide)-start[j])),outgoing=normalize(route[0].map((v,j)=>v-guide[j]*dot(guide,route[0])));
-      if(dot(incoming,outgoing)<-.5){guide=null;route=findRoute(start,target.p,seed);}
-    }
-    if(!route)throw new Error('Road destination is unreachable');
-    const polyline=[start,...(guide?[guide]:[]),...route],points=roundedPath(polyline,seed);
-    if(points.length<2)continue;
-    // Junctions are immutable points on the parent. Rounding never moves endpoints.
-    const road={kind:roads.length%3===0?'stone':'dirt',points,parent:junction.road,junction:junction.index,destination:target.id};
-    const id=roads.length;roads.push(road);
-    for(let i=0;i<points.length;i+=6)network.push({p:points[i],road:id,index:i});
-    network.push({p:points[points.length-1],road:id,index:points.length-1});
+const routeThrough=(waypoints,seed)=>{
+  const path=[[...waypoints[0]]];
+  for(let i=1;i<waypoints.length;i++){const route=roadRoute(path[path.length-1],waypoints[i],seed);if(!route)throw new Error('Unreachable road landmark');for(const p of route)if(distance(path[path.length-1],p)>.00001)path.push(p);}
+  return path;
+};
+const closestPoint=(p,points)=>{let index=0,score=-Infinity;for(let i=0;i<points.length-1;i++){const v=dot(p,points[i]);if(v>score){index=i;score=v;}}return index;};
+// One permanent stone loop; every other road is a dirt access trail to a landmark.
+export const generateRoads=(seed,home,settlements=[])=>{
+  const random=seededRandom(seed^0x73ac10),normal=normalize(cross(home,Math.abs(home[1])>.8?[1,0,0]:[0,1,0])),side=cross(home,normal),rotation=random()*Math.PI*2;
+  const tangent=normal.map((v,i)=>v*Math.cos(rotation)+side[i]*Math.sin(rotation));
+  const stops=Array.from({length:32},(_,i)=>normalize(home.map((v,j)=>v*Math.cos(i*Math.PI/16)+tangent[j]*Math.sin(i*Math.PI/16)))).filter(p=>isWalkable(p,seed)).map(p=>nearestNavigable(p,seed,ROAD_CLEARANCE));
+  if(stops.length<4)throw new Error('Insufficient land for trunk loop');
+  stops.push(stops[0]);
+  const trunk={id:'trunk',kind:'stone',closed:true,points:roundedPath(routeThrough(stops,seed),seed,true),parent:-1,landmark:null};
+  const roads=[trunk],junctions=[];
+  const attach=(destination,landmark)=>{
+    destination=nearestNavigable(destination,seed,ROAD_CLEARANCE);
+    let index=closestPoint(destination,trunk.points);
+    // Distinct three-way junctions, separated along the trunk.
+    if(landmark.type!=='settlement'&&junctions.some(p=>distance(p,trunk.points[index])<.16))return;
+    const start=trunk.points[index],separation=distance(start,destination);if(separation<(landmark.type==='settlement'?.005:.075))return;
+    const choices=[trunk.points[(index+60)%(trunk.points.length-1)],trunk.points[(index-60+trunk.points.length-1)%(trunk.points.length-1)]];
+    let guide=choices.sort((a,b)=>distance(a,destination)-distance(b,destination))[0];guide=interpolate(start,guide,Math.min(1,separation*.3/Math.max(.001,distance(start,guide))));
+    let route=roadRoute(guide,destination,seed);if(!route)return;
+    const incoming=normalize(guide.map((v,j)=>v*dot(start,guide)-start[j])),outgoing=normalize(route[0].map((v,j)=>v-guide[j]*dot(guide,route[0])));
+    if(dot(incoming,outgoing)<-.4){guide=null;route=roadRoute(start,destination,seed);}
+    const points=roundedPath([start,...(guide?[guide]:[]),...route],seed);
+    roads.push({id:'trail'+roads.length,kind:'dirt',closed:false,points,parent:0,junction:index,landmark:{...landmark,p:[...destination]}});junctions.push(start);
+  };
+  attach(home,{type:'settlement'});
+  for(let sector=0;sector<8;sector++){
+    const candidates=Array.from({length:5},(_,i)=>spawnOnLand(8000+sector+i*8,seed));
+    const destination=candidates.sort((a,b)=>distance(b,trunk.points[closestPoint(b,trunk.points)])-distance(a,trunk.points[closestPoint(a,trunk.points)]))[0];
+    attach(destination,{type:['ruins','grove','camp'][sector%3]});
   }
+  for(const town of settlements)attach(town.p,{type:'settlement',townId:town.id});
   return roads;
 };
 export const generateVegetation=(seed,count)=>{

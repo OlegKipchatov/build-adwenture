@@ -1,3 +1,4 @@
+import { createRoadMeshes } from './roads-3d.js';
 import { generateRoads, generateVegetation } from './scenery.js';
 import { terrainHeight, terrainType, mountainInfluence, isWalkable, SEA_LEVEL, TREE_SCALE } from './terrain.js';
 import { canTraverse, isNavigable } from './navigation.js';
@@ -79,7 +80,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
 
   const disposeWorld = () => {
     for (const batch of monsters.values()) batch.dispose(); monsters.clear();
-    staticMeshes.forEach(mesh => { globe.remove(mesh); mesh.dispose?.(); if(mesh.userData.ownedGeometry)mesh.geometry.dispose(); }); staticMeshes.length = 0;
+    staticMeshes.forEach(mesh => { globe.remove(mesh); mesh.dispose?.(); if(mesh.userData.ownedGeometry)mesh.geometry.dispose(); if(mesh.userData.ownedMaterial)mesh.material.dispose(); }); staticMeshes.length = 0;
     towns.forEach(town => globe.remove(town.root)); towns.clear();
     if (terrain) { globe.remove(terrain); terrain.geometry.dispose(); terrain.material.dispose(); }
     if (water) { globe.remove(water); water.geometry.dispose(); water.material.dispose(); }
@@ -114,30 +115,23 @@ export const createPlanetRenderer = (canvas, overlay) => {
     terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .97 })); terrain.receiveShadow = true; globe.add(terrain);
     water = new THREE.Mesh(new THREE.SphereGeometry(radius + SEA_LEVEL, 192, 128), new THREE.MeshStandardMaterial({ color: 0x477f86, roughness: .38, metalness: .12 })); globe.add(water);
     const parts = new Map(), seed=worldKey(s), roadPoints=[];
-    const roads=generateRoads(seed,s.towns[0].p);
+    const roads=generateRoads(seed,s.towns[0].p,s.towns.slice(1));
+    for(const mesh of createRoadMeshes(roads,seed,radius,geo)){globe.add(mesh);staticMeshes.push(mesh);}
     for(const road of roads){
-      const vertices=[],indices=[],normals=[];
-      const roadWidth=road.kind==='stone'?.065:.048;let pavedDistance=.035;
-      road.points.forEach((p,i)=>{
-        const next=road.points[Math.min(i+1,road.points.length-1)],previous=road.points[Math.max(0,i-1)];
-        const tangent=new THREE.Vector3(...next).sub(new THREE.Vector3(...previous)).normalize(),side=new THREE.Vector3().crossVectors(new THREE.Vector3(...p),tangent).normalize();
-        for(const sign of [-1,1]){
-          const q=new THREE.Vector3(...p).addScaledVector(side,sign*roadWidth/(2*radius)).normalize();
-          const h=terrainHeight(q.toArray(),seed);vertices.push(...q.clone().multiplyScalar(radius+h+.006).toArray());normals.push(...q.toArray());
-        }
-        if(i){const k=i*2;indices.push(k-2,k-1,k,k-1,k+1,k);}
-        roadPoints.push(p);
-        if(i)pavedDistance+=Math.acos(Math.max(-1,Math.min(1,p.reduce((v,x,j)=>v+x*road.points[i-1][j],0))))*radius;
-        if(road.kind==='stone'&&pavedDistance>=.035){pavedDistance%=.035;
-          const direction=Math.atan2(tangent.x,tangent.z);
-          for(const row of [-1,0,1]){
-            const q=new THREE.Vector3(...p).addScaledVector(side,row*.019/radius).normalize().toArray();
-            if(isWalkable(q,seed))staticPart(q,'paver',(i+row)%3?0x9c9b85:0xb1ad94,[0,.012,0],[.018,.012,.027],[0,direction+(i%3)*.07,0],parts);
-          }
-        }
-      });
-      const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));geometry.setIndex(indices);
-      const mesh=new THREE.Mesh(geometry,modelMaterial(road.kind==='stone'?0x777e70:0x9a845d));mesh.material.side=THREE.DoubleSide;mesh.receiveShadow=true;mesh.userData.ownedGeometry=true;globe.add(mesh);staticMeshes.push(mesh);
+      roadPoints.push(...road.points);
+      const landmark=road.landmark;if(!landmark||landmark.type==='settlement')continue;
+      const p=landmark.p;
+      if(landmark.type==='ruins'){
+        for(const [x,z,h] of [[-.1,0,.2],[.07,.06,.12],[.1,-.08,.24]])staticPart(p,'box',0xaaa994,[x,h/2,z],[.06,h,.07],[0,.2,0],parts);
+        staticPart(p,'box',0x999c86,[0,.025,0],[.28,.05,.22],null,parts);
+      }else if(landmark.type==='camp'){
+        staticPart(p,'cone',0xb99f6b,[0,.09,0],[.13,.18,.11],[0,.4,0],parts);
+        for(let i=0;i<5;i++)staticPart(p,'rock',0x8e9584,[.18+Math.cos(i*1.25)*.035,.015,Math.sin(i*1.25)*.035],[.025,.02,.025],null,parts);
+      }else for(let i=0;i<5;i++){
+        const x=Math.cos(i*1.256)*.16,z=Math.sin(i*1.256)*.16;
+        staticPart(p,'cylinder',0x796042,[x,.07,z],[.025,.14,.025],null,parts);
+        staticPart(p,'foliage',0x67864d,[x,.22,z],[.1,.14,.1],null,parts);
+      }
     }
     const vegetation=generateVegetation(seed,Math.min(12000,Math.round(3200*Math.sqrt(mapScale(s.map)))));
     for(const [i,item] of vegetation.entries()){
@@ -193,7 +187,8 @@ export const createPlanetRenderer = (canvas, overlay) => {
     for (let i = 0; i < heroCapacity; i++) heroBatch.set(i, zeroMatrix);
   };
   const draw = (s, time) => {
-    now = time; if (targetsRef !== s.targets) buildWorld(s); state = s; resize(); syncTowns(s); syncHeroes(s);
+    now = time; const changed=targetsRef!==s.targets,added=!changed&&towns.size!==s.towns.length;
+    if(changed||added){const view=[yaw,pitch,zoom];buildWorld(s);if(added)[yaw,pitch,zoom]=view;} state = s; resize(); syncTowns(s); syncHeroes(s);
     globe.rotation.set(pitch, yaw, 0, 'XYZ'); globe.updateMatrixWorld(true);
     camera.position.set(0, 0, radius + (baseDistance - radius) / zoom); camera.lookAt(0, 0, 0); camera.updateMatrixWorld();
     const active = new Map(s.groups.filter(g => g.state === 'clear').map(g => [g.target, g]));

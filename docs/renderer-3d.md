@@ -55,3 +55,7 @@ Seeded decoration adds mixed conifers and broadleaf trees, shrubs, grass and flo
 ## Connected road network
 
 Road generation grows one rooted network from the first settlement. Each destination attaches to a sampled point on an existing branch; parent and junction indices preserve exact connectivity. Safe quadratic fillets replace waypoint corners, with adaptive radius near terrain obstacles and short tangent-aligned branch approaches. Endpoints remain fixed. Paving is spaced by world distance instead of curve sample index. Tests verify shared junction coordinates, traversable segments and bounded heading changes.
+
+## Road specification update
+
+The canonical road behavior is now described in `roads.md`, replacing the older mixed-surface branching implementation. Exactly one continuous stone loop is generated; other roads are dirt access trails to visible landmarks. A clearance-aware navigation graph protects the complete ribbon. Road rendering is isolated in `roads-3d.js`: projection onto actual terrain triangles, subdivision across width, procedural staggered stone surfacing, soft dirt verges, and stone-over-dirt priority at junctions. New settlement access roads preserve previous paths and camera orientation.
