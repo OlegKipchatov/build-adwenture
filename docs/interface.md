@@ -12,6 +12,12 @@ Verified in browser: hold shows 2–7 → 3–9 without changing level or spendi
 
 ## Combat and travel animation
 
-Travel gait advances with actual distance travelled; hero legs and arms alternate, the body bobs, and the flag sways. The projected travel heading controls facing, including after rotating the globe. Each confirmed hit starts a timed sword swing, lunge and slash arc. A killing hit keeps a short recovery pose before the next journey. Monsters lunge during combat and react to confirmed hits with recoil and a brief flash. Death particles fade after the monster is removed. Combat particles and hit effects are transient, bounded and cleared after their lifetime.
+Travel gait advances with actual distance travelled; hero legs and arms alternate, the body bobs, and the flag sways. The projected travel heading controls facing, including after rotating the globe. Combat characters and their blades are larger than the travel pose so the motion is legible on the planet.
 
-Selecting a monster shows current and maximum HP. All six skins use the same maximum HP within a world. Cave drawing, selection and labels have been removed.
+Each attack is scheduled by the simulation: preparation, wind-up behind the body, forward sword swing, contact, recovery. The renderer reads the same attack pose as the simulation timing. Damage, recoil, hit flashes and death effects occur at contact, not at the start of the wind-up. The final sword recovery finishes before the winning group starts its return trip.
+
+A successful group carries a visible tied sack to the nearest settlement. The coin counter and deposit particle update only on arrival; the sack then disappears. Its next target is the nearest unreserved monster measured from that settlement. Founding a nearer base can shorten a return trip. New groups spawn at the most recently founded base.
+
+Selecting a monster shows current and maximum HP. All six skins use the same maximum HP within a world. There are no caves or dungeon-floor labels.
+
+Browser verification: the objective count increased while the coin counter stayed at 284 and the group carried a visible bag. The counter increased to 285 after arrival at the base. Tests verify wind-up and swing without damage, contact damage, delayed gold, one deposit event, closest-base delivery and next-target selection from the base.
