@@ -36,4 +36,8 @@ Save version 8 relocates old bases, enemies and heroes onto accessible land, pre
 
 ## Smooth surfaces
 
-Terrain and sea use indexed 192 × 128 sphere grids. Terrain normals are derived from central differences of the shared continuous height field, including the seam and poles. Elevation-based vertex colors blend shore, grass, rock and snow without per-triangle color noise. Rounded boxes preserve previous dimensions; spheres, cones and cylinders use smooth normals and denser radial segments. Instancing and articulated animations are retained. The renderer uses built-in antialiasing and the supported PCF shadow map.
+Terrain uses an indexed 256 × 192 sphere grid; sea uses 192 × 128. Terrain normals are derived from central differences of the shared continuous height field, including the seam and poles. Elevation-based vertex colors blend shore, grass, rock and snow without per-triangle color noise. Rounded boxes preserve previous dimensions; spheres, cones and cylinders use smooth normals and denser radial segments. Instancing and articulated animations are retained. The renderer uses built-in antialiasing and the supported PCF shadow map.
+
+## Mountain silhouettes
+
+Each existing blocked mountain region now contains an asymmetric five-peak ridge with narrow summits, saddles, radial rock buttresses and gullies. The continuous height field is shared with object placement. Snow follows high elevation and slope rather than coating an entire rounded cap; rock color follows the mountain region. The mountain exclusion footprint stays unchanged, preserving existing routes and entity positions.

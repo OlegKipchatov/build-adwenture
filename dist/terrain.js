@@ -12,9 +12,33 @@ export const mountainInfluence = (p, map) => {
   }
   return peak;
 };
+// Overlapping narrow peaks form a ridge, rather than a radial dome.
+const peakLayout = [[-.09,-.025,.77,.13,.105],[.005,.018,1.12,.125,.11],[.102,.053,.85,.115,.1],[-.045,.112,.62,.105,.1],[.075,-.09,.66,.11,.105]];
+const mountainRelief = (p, map) => {
+  const angle=(map-1)*.43,c=Math.cos(angle),s=Math.sin(angle);let result=0;
+  for(let i=0;i<mountainSeeds.length;i++){
+    const seed=mountainSeeds[i], center=[seed[0]*c+seed[2]*s,seed[1],-seed[0]*s+seed[2]*c];
+    const dot=p[0]*center[0]+p[1]*center[1]+p[2]*center[2];
+    if(dot<Math.cos(.3))continue;
+    const east=normalize([center[2],0,-center[0]]),north=[center[1]*east[2],center[2]*east[0]-center[0]*east[2],-center[1]*east[0]];
+    const x=p[0]*east[0]+p[1]*east[1]+p[2]*east[2],y=p[0]*north[0]+p[1]*north[1]+p[2]*north[2];
+    const rotation=i*1.17,u=x*Math.cos(rotation)-y*Math.sin(rotation),v=x*Math.sin(rotation)+y*Math.cos(rotation);
+    let peak=0;
+    for(const [px,py,height,rx,ry] of peakLayout){
+      const dx=(u-px)/rx,dy=(v-py)/ry,r=Math.hypot(dx,dy),a=Math.atan2(dy,dx);
+      // Uneven radial buttresses carve gullies down the steep flanks.
+      const ribs=1+.12*Math.cos(a*5+i)+.06*Math.sin(a*9+r*5);
+      peak=Math.max(peak,height*Math.pow(Math.max(0,1-r/ribs),1.08));
+    }
+    const envelope=clamp((dot-Math.cos(.3))/(1-Math.cos(.3)),0,1);
+    const foothills=.11*Math.pow(envelope,1.6);
+    result=Math.max(result,peak+foothills);
+  }
+  return result;
+};
 export const terrainHeight = (p, map) => {
   const low=.025+.13*(Math.sin(p[0]*6+map)*.46+Math.cos(p[1]*8-p[2]*4)*.33+Math.sin(p[2]*9+p[0]*5)*.21);
-  return low+.82*Math.pow(mountainInfluence(p,map),1.25);
+  return low+mountainRelief(p,map);
 };
 export const terrainType = (p,map) => mountainInfluence(p,map)>.04?'mountain':terrainHeight(p,map)<SEA_LEVEL?'water':'land';
 // Clearance prevents narrow shoreline or foothill edges from clipping the models.

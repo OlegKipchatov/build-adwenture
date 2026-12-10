@@ -1,4 +1,4 @@
-import { terrainHeight, terrainType, isWalkable, SEA_LEVEL, TREE_SCALE } from './terrain.js';
+import { terrainHeight, terrainType, mountainInfluence, isWalkable, SEA_LEVEL, TREE_SCALE } from './terrain.js';
 import { canTraverse, isNavigable } from './navigation.js';
 export { terrainHeight } from './terrain.js';
 import * as THREE from './vendor/three.module.js';
@@ -87,7 +87,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
   };
   const buildWorld = s => {
     disposeWorld(); state=s; targetsRef=s.targets; radius=BASE_RADIUS*Math.sqrt(mapScale(s.map));const home=s.towns[0].p;yaw=-Math.atan2(home[0],home[2]);pitch=Math.asin(home[1]);zoom=1;
-    const geo = new THREE.SphereGeometry(radius, 192, 128), positions = geo.attributes.position, normals = geo.attributes.normal, colors = [];
+    const geo = new THREE.SphereGeometry(radius, 256, 192), positions = geo.attributes.position, normals = geo.attributes.normal, colors = [];
     const color = new THREE.Color(), sand = new THREE.Color(0xaaa783), grass = new THREE.Color(0x829e64), meadow = new THREE.Color(0x93aa72), stone = new THREE.Color(0x90998b), snow = new THREE.Color(0xe2e8de);
     const tangent = new THREE.Vector3(), bitangent = new THREE.Vector3(), radial = new THREE.Vector3(), pa = new THREE.Vector3(), pb = new THREE.Vector3();
     const smooth = (lo, hi, value) => { const t = clamp((value - lo) / (hi - lo), 0, 1); return t * t * (3 - 2 * t); };
@@ -101,7 +101,11 @@ export const createPlanetRenderer = (canvas, overlay) => {
       pa.copy(sample(tangent, 1)).sub(sample(tangent, -1)); pb.copy(sample(bitangent, 1)).sub(sample(bitangent, -1));
       normal.crossVectors(pa, pb).normalize(); normals.setXYZ(i, normal.x, normal.y, normal.z);
       color.copy(sand).lerp(grass, smooth(SEA_LEVEL - .008, SEA_LEVEL + .035, h));
-      color.lerp(meadow, smooth(.035, .14, h)); color.lerp(stone, smooth(.15, .34, h)); color.lerp(snow, smooth(.46, .68, h));
+      color.lerp(meadow, smooth(.035, .14, h));
+      const mountain = mountainInfluence(p, s.map), slope = 1 - normal.dot(radial);
+      color.lerp(stone, smooth(.02, .24, mountain));
+      const snowLine = .65 + Math.sin(p[0]*73+p[2]*41)*.035;
+      color.lerp(snow, smooth(snowLine, snowLine+.22, h) * (1-smooth(.25,.65,slope)));
       const variation = Math.sin(p[0] * 19 + p[1] * 11) * Math.cos(p[2] * 15 - p[1] * 7) * .012;
       color.offsetHSL(0, 0, variation); colors.push(color.r, color.g, color.b);
     }
