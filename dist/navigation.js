@@ -28,7 +28,7 @@ const navigation=map=>{
   const links=mesh.neighbors.map((neighbors,id)=>passable[id]?neighbors.filter(n=>passable[n]&&canTraverse(mesh.vertices[id],mesh.vertices[n],map)):[]);
   const visited=new Set();let largest=[];
   for(let i=0;i<links.length;i++){if(!passable[i]||visited.has(i))continue;const component=[i];visited.add(i);for(let q=0;q<component.length;q++)for(const n of links[component[q]])if(!visited.has(n)){visited.add(n);component.push(n);}if(component.length>largest.length)largest=component;}
-  const members=new Set(largest),graph={vertices:mesh.vertices,links,ids:largest,members};cache.set(map,graph);return graph;
+  const members=new Set(largest),graph={vertices:mesh.vertices,links,ids:largest,members};cache.set(map,graph);if(cache.size>8)cache.delete(cache.keys().next().value);return graph;
 };
 const candidates=(p,graph)=>graph.ids.map(id=>({id,score:dot(p,graph.vertices[id])})).sort((a,b)=>b.score-a.score);
 const anchor=(p,map,graph)=>{
@@ -47,7 +47,7 @@ export const nearestNavigable=(p,map)=>{
 const random=seed=>()=>{seed|=0;seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
 export const spawnOnLand=(id,map)=>{
   const rand=random((id+1)*0x45d9f3b^map*0x119de1f3);
-  for(let attempt=0;attempt<256;attempt++){const y=rand()*2-1,a=rand()*Math.PI*2,r=Math.sqrt(1-y*y),p=[Math.sin(a)*r,y,Math.cos(a)*r];if(isWalkable(p,map)&&isNavigable(p,map))return p;}
+  for(let attempt=0;attempt<256;attempt++){const octant=id%8,y=rand()*(octant&2?1:-1),a=rand()*Math.PI/2,r=Math.sqrt(1-y*y),p=[Math.sin(a)*r*(octant&1?1:-1),y,Math.cos(a)*r*(octant&4?1:-1)];if(isWalkable(p,map)&&isNavigable(p,map))return p;}
   const graph=navigation(map);return [...graph.vertices[graph.ids[(id*97)%graph.ids.length]]];
 };
 class MinHeap{

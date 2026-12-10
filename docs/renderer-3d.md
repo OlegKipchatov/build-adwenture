@@ -41,3 +41,7 @@ Terrain uses an indexed 256 × 192 sphere grid; sea uses 192 × 128. Terrain nor
 ## Mountain silhouettes
 
 Each existing blocked mountain region now contains an asymmetric five-peak ridge with narrow summits, saddles, radial rock buttresses and gullies. The continuous height field is shared with object placement. Snow follows high elevation and slope rather than coating an entire rounded cap; rock color follows the mountain region. The mountain exclusion footprint stays unchanged, preserving existing routes and entity positions.
+
+## Random worlds and global distribution
+
+Save version 9 stores `worldSeed` independently of world difficulty. New runs, prestige and next worlds generate a fresh seed; load keeps it. Seeded sea basins and mountain locations leave broad land corridors around the globe. Enemy spawning is stratified across all eight spherical octants (22–23 targets each in world one), with rejection against terrain and the connected navigation graph. All systems use the saved seed for terrain. Migration redistributes existing targets while preserving IDs, completion, carried gold and progression, relocates bases and clears cached routes. Navigation tests cover global distribution and full reachability for multiple seeds.

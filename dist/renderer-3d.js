@@ -2,7 +2,7 @@ import { terrainHeight, terrainType, mountainInfluence, isWalkable, SEA_LEVEL, T
 import { canTraverse, isNavigable } from './navigation.js';
 export { terrainHeight } from './terrain.js';
 import * as THREE from './vendor/three.module.js';
-import { attackPose, mapScale, unit } from './engine.js';
+import { attackPose, mapScale, unit, worldKey } from './engine.js';
 import { createHeroRig, animateHero, createMonsterRig, animateMonster, createRigBatch, createTownModel, sharedGeometry, modelMaterial } from './models-3d.js';
 
 const UP = new THREE.Vector3(0, 1, 0), WHITE = new THREE.Color(1, 1, 1);
@@ -42,7 +42,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
 
   const attachmentMatrix = (p, altitude = 0, direction = null, scale = 1) => {
     normal.set(...p).normalize();
-    const h = terrainHeight(p, state.map);
+    const h = terrainHeight(p, worldKey(state));
     temp.position.copy(normal).multiplyScalar(radius + h + altitude);
     temp.quaternion.setFromUnitVectors(UP, normal);
     if (direction) {
@@ -58,7 +58,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
   };
   const project = (p, altitude = 0) => {
     normal.set(...p).normalize();
-    worldPosition.copy(normal).multiplyScalar(radius + terrainHeight(p, state.map) + altitude);
+    worldPosition.copy(normal).multiplyScalar(radius + terrainHeight(p, worldKey(state)) + altitude);
     worldPosition.applyQuaternion(globe.quaternion).project(camera);
     const x=(worldPosition.x+1)*width/2,y=(1-worldPosition.y)*height/2,inFrame=Math.abs(worldPosition.x)<1.1&&Math.abs(worldPosition.y)<1.1;return{x,y,visible:inFrame&&front(p)};
   };
@@ -92,17 +92,17 @@ export const createPlanetRenderer = (canvas, overlay) => {
     const tangent = new THREE.Vector3(), bitangent = new THREE.Vector3(), radial = new THREE.Vector3(), pa = new THREE.Vector3(), pb = new THREE.Vector3();
     const smooth = (lo, hi, value) => { const t = clamp((value - lo) / (hi - lo), 0, 1); return t * t * (3 - 2 * t); };
     for (let i = 0; i < positions.count; i++) {
-      radial.fromBufferAttribute(positions, i).normalize(); const p = radial.toArray(), h = terrainHeight(p, s.map);
+      radial.fromBufferAttribute(positions, i).normalize(); const p = radial.toArray(), h = terrainHeight(p, worldKey(s));
       normal.copy(radial).multiplyScalar(radius + h); positions.setXYZ(i, normal.x, normal.y, normal.z);
       // Derive normals from the continuous height field, including sphere seams and poles.
       tangent.crossVectors(Math.abs(radial.y) > .9 ? new THREE.Vector3(1, 0, 0) : UP, radial).normalize();
       bitangent.crossVectors(radial, tangent).normalize();
-      const sample = (axis, sign) => { const v = radial.clone().addScaledVector(axis, sign * .0002).normalize(); return v.multiplyScalar(radius + terrainHeight(v.toArray(), s.map)); };
+      const sample = (axis, sign) => { const v = radial.clone().addScaledVector(axis, sign * .0002).normalize(); return v.multiplyScalar(radius + terrainHeight(v.toArray(), worldKey(s))); };
       pa.copy(sample(tangent, 1)).sub(sample(tangent, -1)); pb.copy(sample(bitangent, 1)).sub(sample(bitangent, -1));
       normal.crossVectors(pa, pb).normalize(); normals.setXYZ(i, normal.x, normal.y, normal.z);
       color.copy(sand).lerp(grass, smooth(SEA_LEVEL - .008, SEA_LEVEL + .035, h));
       color.lerp(meadow, smooth(.035, .14, h));
-      const mountain = mountainInfluence(p, s.map), slope = 1 - normal.dot(radial);
+      const mountain = mountainInfluence(p, worldKey(s)), slope = 1 - normal.dot(radial);
       color.lerp(stone, smooth(.02, .24, mountain));
       const snowLine = .65 + Math.sin(p[0]*73+p[2]*41)*.035;
       color.lerp(snow, smooth(snowLine, snowLine+.22, h) * (1-smooth(.25,.65,slope)));
@@ -116,7 +116,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
     for (let i = 0; i < count; i++) {
       const y = 1 - 2 * (i + .5) / count, r = Math.sqrt(1 - y * y), angle = i * 2.399963;
       const p = [Math.cos(angle) * r, y, Math.sin(angle) * r];
-      if (!isWalkable(p,s.map)) continue;
+      if (!isWalkable(p,worldKey(s))) continue;
       if ([...s.targets, ...s.towns].some(t => (t.p[0]*p[0]+t.p[1]*p[1]+t.p[2]*p[2]) > Math.cos(.07 / Math.sqrt(mapScale(s.map))))) continue;
       const size = (.75 + (Math.sin(i * 33.2) + 1) * .15)*TREE_SCALE;
       if (i % 7 === 0) {
@@ -183,7 +183,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
       const pose = attackPose(s, group); animateHero(heroBatch.rig, group, pose, time);
       let p = group.p;
       const combat = group.state === 'clear' ? 1 : group.recovery > 0 ? group.recovery / group.recoveryDuration : 0;
-      if(combat&&group.heading){const offset=unit(group.p.map((v,j)=>v-group.heading[j]*.24/radius*combat));if(isWalkable(offset,s.map)&&canTraverse(group.p,offset,s.map))p=offset;}
+      if(combat&&group.heading){const offset=unit(group.p.map((v,j)=>v-group.heading[j]*.24/radius*combat));if(isWalkable(offset,worldKey(s))&&canTraverse(group.p,offset,worldKey(s)))p=offset;}
       heroBatch.set(i, attachmentMatrix(p, 0, group.heading));
     }); heroBatch.flush();
     for (const town of towns.values()) town.flag.rotation.y = Math.sin(time * 3) * .08;
@@ -234,7 +234,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
   };
   return {
     draw, event, pick, surfacePoint,
-    isLand: p => state && isNavigable(p,state.map),
+    isLand: p => state && isNavigable(p,worldKey(state)),
     rotate: (dx, dy) => { const sensitivity = Math.max(50, fitRadius * Math.sqrt(zoom)); yaw += dx / sensitivity; pitch = clamp(pitch + dy / sensitivity, -1.35, 1.35); },
     zoomBy: factor => { zoom = clamp(zoom * factor, .7, 14 * Math.sqrt(state ? mapScale(state.map) : 1)); },
     resetView: () => { yaw = 0; pitch = .18; zoom = 1; },
