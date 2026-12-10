@@ -1,9 +1,31 @@
-import { distance, health, mapScale, worldProfit, perkCost, perkCap, discount, worldProgress, upgradeCap, milestoneMultiplier, stats, upgradeCost, migrate, hireCost, townCost, crowns, fresh, addGroup, nextMap, complete, tick } from './engine.js';
+import {prepare,stage,ready,fail,paint} from './loading.js';
+import { distance, health, mapScale, worldProfit, perkCost, perkCap, discount, worldProgress, upgradeCap, milestoneMultiplier, stats, upgradeCost, hireCost, townCost, crowns, addGroup, complete, tick } from './engine.js';
 import { createPlanetRenderer } from './renderer-3d.js';
 const $=q=>document.querySelector(q),canvas=$('#planet');
-let worldRenderer=null;try{worldRenderer=createPlanetRenderer(canvas,$('#sceneOverlays'));}catch(error){$('#renderError').hidden=false;$('#renderError').textContent='Не удалось включить 3D. Для игры нужен браузер с поддержкой WebGL 2.';console.error(error);}
-let s=fresh(),placing=false,selected=null,time=0,last=0,uiTimer=0,saveTimer=0;
-try{const old=JSON.parse(localStorage.getItem('glubzhe-planet-v2'));if(old)s=migrate(old);}catch{}
+let worldRenderer, s, busy=false, placing=false,selected=null,time=0,last=0,uiTimer=0,saveTimer=0;
+try{worldRenderer=createPlanetRenderer(canvas,$('#sceneOverlays'));}catch(error){throw new Error('webgl',{cause:error});}
+const loadWorld=async(mode,state)=>{
+  if(busy)return;
+  busy=true;
+  try{
+    await stage(mode==='next'?'Открываем новый мир…':mode==='prestige'?'Начинаем новый поход…':mode==='town'?'Строим поселение…':state?'Возвращаемся в мир…':'Создаём планету…');
+    const next=mode==='town'?state:await prepare({mode,state});
+    await stage('Готовим ландшафт…');
+    await worldRenderer.prepareWorld(next,stage,mode==='town');
+    await stage('Зажигаем огни поселений…');
+    worldRenderer.draw(next,time);
+    await paint();
+    s=next;
+    placing=false;
+    selected=null;
+    $('#selection').hidden=true;
+    render();
+    save();
+    last=performance.now();
+    busy=false;
+    ready();
+  }catch(error){fail(error);}
+};
 const names=['Зелёный предел','Янтарные холмы','Туманные земли','Осколок рассвета','Корона мира'];
 const fmt=v=>Math.floor(v).toLocaleString('ru');
 const toast=msg=>{$('#toast').textContent=msg;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),2500);};
@@ -39,11 +61,11 @@ $('#training').onclick=e=>{const b=e.target.closest('[data-train]');if(!b)return
 canvas.addEventListener('wheel',e=>{e.preventDefault();worldRenderer?.zoomBy(Math.exp(-e.deltaY*.001));},{passive:false});
 $('#hire').onclick=()=>{const cost=hireCost(s);if(s.gold<cost)return;s.gold-=cost;addGroup(s);toast('Новая группа готова к походу');save();render();};
 $('#settle').onclick=()=>{if(!placing&&s.gold<townCost(s))return;placing=!placing;selected=null;$('#selection').hidden=true;render();};
-$('#next').onclick=()=>{if(!complete(s))return;nextMap(s);selected=null;$('#selection').hidden=true;worldRenderer?.resetView();toast('Новый мир: глубже и сложнее');save();render();};
+$('#next').onclick=()=>{if(!complete(s))return;loadWorld('next',s);};
 const perkNames={level:'Опытные авантюристы',groups:'Большая гильдия',gold:'Золотые трофеи',discount:'Секреты мастерства'};
 const perkDescription=k=>k==='level'?`Начальный уровень урона: ${s.perks[k]+1}`:k==='groups'?`Начальных групп: ${s.perks[k]+1}`:k==='discount'?`Скидка на прокачку: ${Math.round(discount(s)*100)}% · далее ${s.perks.discount===0?'10':Math.min(80,Math.round(discount(s)*100)+1)}% · максимум 80%`:`Золото за зачистку: +${s.perks[k]*20}%`;
 const prestige=()=>{const gain=crowns(s);open(`<h2>Наследие гильдии</h2><p>В казне <strong class="gold">♛ ${s.bank}</strong>. Новый поход принесёт <strong class="gold">♛ ${gain}</strong>.</p><p>Зачищено мира ${s.map}: <strong>${(worldProgress(s)*100).toFixed(1)}%</strong>. Каждый полный 1% этого мира даёт ♛ ${worldProfit(s.map)}. За полную зачистку — ещё ♛ ${50*worldProfit(s.map)} бонусом, всего ♛ ${150*worldProfit(s.map)}. Короны за прошлые миры сохраняются до престижа. Золото на короны не влияет.</p>${Object.keys(perkNames).map(k=>`<div class="perk"><div>${perkNames[k]}<small>${perkDescription(k)}</small></div><button data-perk="${k}" ${s.bank<perkCost(s,k)||s.perks[k]>=perkCap[k]?'disabled':''}>${s.perks[k]>=perkCap[k]?'Максимум':'♛ '+perkCost(s,k)}</button></div>`).join('')}<p class="danger">Престиж сбросит мир, золото, поселения и группы. Короны и наследие сохранятся. Начальные урон и число групп применятся в новом походе. Скидка и бонус золота действуют сразу.</p><button id="doPrestige" class="primary" ${gain<1?'disabled':''}>Начать заново · получить ♛ ${gain}</button>`);};
-$('#prestige').onclick=prestige;$('#modalBody').onclick=e=>{const perk=e.target.closest('[data-perk]');if(perk){const k=perk.dataset.perk,c=perkCost(s,k);if(s.bank<c||s.perks[k]>=perkCap[k])return;s.bank-=c;s.perks[k]++;save();prestige();render();}if(e.target.id==='doPrestige'){const gain=crowns(s);if(gain<1)return;open(`<h2>Начать новый поход?</h2><p>Ты получишь ♛ ${gain}. Весь текущий поход будет сброшен. Постоянные улучшения останутся.</p><button id="confirmPrestige" class="primary">Выполнить престиж</button>`);}if(e.target.id==='confirmPrestige'){const gain=crowns(s);if(gain<1)return;s=fresh(s.perks,s.bank+gain);worldRenderer?.resetView();selected=null;$('#selection').hidden=true;$('#modal').close();save();render();toast('Новый поход. Наследие с тобой.');}};
+$('#prestige').onclick=prestige;$('#modalBody').onclick=e=>{const perk=e.target.closest('[data-perk]');if(perk){const k=perk.dataset.perk,c=perkCost(s,k);if(s.bank<c||s.perks[k]>=perkCap[k])return;s.bank-=c;s.perks[k]++;save();prestige();render();}if(e.target.id==='doPrestige'){const gain=crowns(s);if(gain<1)return;open(`<h2>Начать новый поход?</h2><p>Ты получишь ♛ ${gain}. Весь текущий поход будет сброшен. Постоянные улучшения останутся.</p><button id="confirmPrestige" class="primary">Выполнить престиж</button>`);}if(e.target.id==='confirmPrestige'){const gain=crowns(s);if(gain<1)return;$('#modal').close();loadWorld('prestige',{perks:s.perks,bank:s.bank+gain});}};
 const skinNames=['Изумрудные слаймы','Костяной патруль','Гоблины-разбойники','Ночные нетопыри','Паучий выводок','Каменные големы'];
 const showSelection=t=>{if(!t)return;$('#selection').hidden=false;const fighter=s.groups.find(g=>g.target===t.id&&g.state==='clear');$('#selection').innerHTML=t.kind==='monster'?`<strong>${skinNames[t.skin||0]}</strong><small>Здоровье: ${fighter?Math.ceil(fighter.hp):health(s)} / ${health(s)} · ${t.done?'Побеждён':fighter?'Идёт бой':t.reserved?'Группа в пути':'Готов к бою'}</small>`:'<strong>Поселение</strong><small>База принимает мешки с добычей. Только здесь зачисляется золото; затем группа идёт к ближайшему свободному монстру.</small>';};
 const touches=new Map();let pinchDistance=0,drag=null;
@@ -51,7 +73,33 @@ canvas.onpointerdown=e=>{hideUpgradeTooltip();canvas.setPointerCapture(e.pointer
 canvas.onpointermove=e=>{if(!drag)return;if(touches.has(e.pointerId))touches.set(e.pointerId,[e.clientX,e.clientY]);if(touches.size===2){const [a,b]=[...touches.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinchDistance>0)worldRenderer?.zoomBy(d/pinchDistance);pinchDistance=d;drag.moved=true;return;}if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>6)drag.moved=true;if(drag.moved)worldRenderer?.rotate(e.clientX-drag.lastX,e.clientY-drag.lastY);drag.lastX=e.clientX;drag.lastY=e.clientY;};
 canvas.onpointercancel=e=>{touches.delete(e.pointerId);drag=null;pinchDistance=0;};
 canvas.onpointerup=e=>{touches.delete(e.pointerId);if(touches.size){pinchDistance=0;if(drag){const p=[...touches.values()][0];drag.lastX=p[0];drag.lastY=p[1];drag.moved=true;}return;}if(!drag)return;const moved=drag.moved;drag=null;if(moved||!worldRenderer)return;
-if(placing){const p=worldRenderer.surfacePoint(e.clientX,e.clientY);if(!p||!worldRenderer.isLand(p)){toast('Выбери проходимую сушу без гор');return;}if([...s.towns,...s.targets].some(t=>distance(p,t.p)<.08/Math.sqrt(mapScale(s.map)))){toast('Нужно немного больше свободного места');return;}const cost=townCost(s);if(s.gold<cost){placing=false;render();return;}s.gold-=cost;s.towns.push({id:'town'+Date.now(),p});placing=false;toast('Новое поселение основано');save();render();return;}
+if(placing){const p=worldRenderer.surfacePoint(e.clientX,e.clientY);if(!p||!worldRenderer.isLand(p)){toast('Выбери проходимую сушу без гор');return;}if([...s.towns,...s.targets].some(t=>distance(p,t.p)<.08/Math.sqrt(mapScale(s.map)))){toast('Нужно немного больше свободного места');return;}const cost=townCost(s);if(s.gold<cost){placing=false;render();return;}loadWorld('town',{...s,gold:s.gold-cost,towns:[...s.towns,{id:'town'+Date.now(),p}]});return;}
 selected=worldRenderer.pick(e.clientX,e.clientY);$('#selection').hidden=!selected;if(selected)showSelection(selected);};
-const loop=now=>{const dt=Math.min(.1,(now-last)/1000||0);last=now;time+=dt;tick(s,dt,(type,data)=>worldRenderer?.event(type,data));worldRenderer?.draw(s,time);uiTimer+=dt;saveTimer+=dt;if(uiTimer>.2){render();uiTimer=0;}if(saveTimer>4){save();saveTimer=0;}requestAnimationFrame(loop);};
-window.addEventListener('pagehide',save);render();requestAnimationFrame(loop);
+const emit=(type,data)=>worldRenderer.event(type,data);
+const loop=now=>{
+  if(document.hidden)return;
+  if(busy){schedule();return;}
+  const dt=Math.max(0,Math.min(2,(now-last)/1000));
+  last=now;
+  time+=dt;
+  const steps=Math.ceil(dt/.05);
+  for(let i=0;i<steps;i++)tick(s,dt/steps,emit);
+  worldRenderer.draw(s,time);
+  uiTimer+=dt;
+  saveTimer+=dt;
+  if(uiTimer>.2){render();uiTimer=0;}
+  if(saveTimer>4){save();saveTimer=0;}
+  schedule();
+};
+let frame;
+const schedule=()=>{frame=requestAnimationFrame(loop);};
+document.addEventListener('visibilitychange',()=>{
+  cancelAnimationFrame(frame);
+  if(document.hidden){if(s&&!busy)save();}
+  else if(s){last=performance.now();schedule();}
+});
+window.addEventListener('pagehide',()=>{if(s&&!busy)save();});
+let old;
+try{old=JSON.parse(localStorage.getItem('glubzhe-planet-v2'));}catch{}
+await loadWorld('initial',old);
+if(s)schedule();

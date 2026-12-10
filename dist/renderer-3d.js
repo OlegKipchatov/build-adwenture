@@ -1,3 +1,6 @@
+import {createView,level,partition,surfaceChunks} from './visibility.js';
+import {contactBatch,breeze,combineRibbons,monitor,profiles,population,upload} from './render-policy.js';
+import {compactRig,overviewGeometry,heroRig,poseHero,enemyRig,poseEnemy,sceneryModel} from './miniatures.js';
 import { biomeAt,generateFields } from './ecology.js';
 import { createRiverMeshes,createFieldMeshes } from './nature-3d.js';
 import { createRoadMeshes } from './roads-3d.js';
@@ -7,7 +10,7 @@ import { canTraverse, isNavigable } from './navigation.js';
 export { terrainHeight } from './terrain.js';
 import * as THREE from './vendor/three.module.js';
 import { attackPose, mapScale, unit, worldKey } from './engine.js';
-import { createHeroRig, animateHero, createMonsterRig, animateMonster, createRigBatch, createTownModel, sharedGeometry, modelMaterial } from './models-3d.js';
+import { createRigBatch, sharedGeometry, modelMaterial } from './models-3d.js';
 
 const UP = new THREE.Vector3(0, 1, 0), WHITE = new THREE.Color(1, 1, 1);
 const BASE_RADIUS = 5;
@@ -17,7 +20,7 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
 export const createPlanetRenderer = (canvas, overlay) => {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -25,15 +28,15 @@ export const createPlanetRenderer = (canvas, overlay) => {
   const globe = new THREE.Group(); scene.add(globe);
   const hemisphere = new THREE.HemisphereLight(0xc8e1e9, 0x374b31, 2.2); scene.add(hemisphere);
   const sun = new THREE.DirectionalLight(0xffebc6, 3.1); sun.position.set(-7, 11, 12); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalBias = .018; scene.add(sun);
+  sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0005; sun.shadow.normalBias = .018; scene.add(sun);
   const rim = new THREE.DirectionalLight(0x9abcca, .9); rim.position.set(6, -2, -8); scene.add(rim);
   const raycaster = new THREE.Raycaster(), cursor = new THREE.Vector2(), temp = new THREE.Object3D();
   const matrix = new THREE.Matrix4(), normal = new THREE.Vector3(), localHeading = new THREE.Vector3(), quaternion = new THREE.Quaternion();
   const worldPosition = new THREE.Vector3(), worldNormal = new THREE.Vector3(), cameraDirection = new THREE.Vector3();
   const inverseQuaternion = new THREE.Quaternion(), heading = new THREE.Vector3();
-  const zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+
   const staticMeshes = [], towns = new Map(), bars = new Map(), texts = [], monsters = new Map(), hits = new Map(), deaths = new Map();
-  let terrain = null, water = null, heroBatch = null, heroCapacity = 0, targetsRef = null, radius = BASE_RADIUS;
+  let contacts,terrain = null, water = null, heroBatch = null, heroCapacity = 0, radius = BASE_RADIUS;
   let state = null, yaw = 0, pitch = .18, zoom = 1, width = 0, height = 0, baseDistance = 1, fitRadius = 1, now = 0;
 
   const starPositions = [];
@@ -66,11 +69,34 @@ export const createPlanetRenderer = (canvas, overlay) => {
     worldPosition.applyQuaternion(globe.quaternion).project(camera);
     const x=(worldPosition.x+1)*width/2,y=(1-worldPosition.y)*height/2,inFrame=Math.abs(worldPosition.x)<1.1&&Math.abs(worldPosition.y)<1.1;return{x,y,visible:inFrame&&front(p)};
   };
-  const addStaticBatch = (shape, color, entries, castShadow = false) => {
-    if (!entries.length) return;
-    const mesh = new THREE.InstancedMesh(sharedGeometry[shape], modelMaterial(color), entries.length);
-    entries.forEach((entry, i) => { mesh.setMatrixAt(i, entry); }); mesh.castShadow = castShadow; mesh.receiveShadow = true;
-    globe.add(mesh); staticMeshes.push(mesh);
+  const view=createView(), populations=[], surfaces=[], helpers=[], sample=monitor();
+  const debug=new URLSearchParams(location.search).get('debug');
+  const panel=debug?document.createElement('pre'):null;
+  if(panel){
+    panel.style.cssText='position:fixed;left:8px;top:15%;background:#10232dec;color:white;padding:8px;pointer-events:none;z-index:10;font:11px monospace';
+    document.body.append(panel);
+  }
+  let quality=1,dirty=true,visibleStatic=0,totalStatic=0,lastView='',lastReport=-1,lastAmbient=-1;
+  renderer.shadowMap.autoUpdate=false;
+  const register=pop=>{
+    populations.push(pop);
+    totalStatic+=pop.total;
+    for(const mesh of pop.meshes){
+      if(pop.meshes.length>1&&debug!=='lod'){
+        mesh.material=breeze(mesh.material,clock);
+        mesh.userData.ownedMaterial=true;
+      }
+      globe.add(mesh);
+      staticMeshes.push(mesh);
+    }
+    if(debug==='chunks')for(const cell of pop.cells){
+      const box=new THREE.Box3().setFromCenterAndSize(cell.center,new THREE.Vector3(1,1,1));
+      const helper=new THREE.Box3Helper(box,0xffcb70);
+      globe.add(helper);helpers.push(helper);
+    }
+  };
+  const addStaticBatch=(shape,color,entries,shadow)=>{
+    register(population(entries.map(transform=>({transform})),sharedGeometry[shape],modelMaterial(color),0,shadow,false));
   };
   const staticPart = (p, shape, color, position, scale, rotation, store) => {
     matrix.copy(attachmentMatrix(p)); const child = new THREE.Object3D();
@@ -80,24 +106,39 @@ export const createPlanetRenderer = (canvas, overlay) => {
     store.get(key).matrices.push(new THREE.Matrix4().multiplyMatrices(matrix, child.matrix));
   };
 
-  const disposeWorld = () => {
+  const disposeWorld = (retainSurface=false) => {
+    populations.length=surfaces.length=totalStatic=0;
+    for(const h of helpers){globe.remove(h);h.dispose();}
+    helpers.length=0;
+    dirty=true;
+    for(const batch of monsters.values()){
+      globe.remove(batch.far);
+      batch.far.dispose();
+      batch.far.geometry.dispose();
+    }
     for (const batch of monsters.values()) batch.dispose(); monsters.clear();
-    staticMeshes.forEach(mesh => { globe.remove(mesh); mesh.dispose?.(); if(mesh.userData.ownedGeometry)mesh.geometry.dispose(); if(mesh.userData.ownedMaterial)mesh.material.dispose(); }); staticMeshes.length = 0;
+    staticMeshes.forEach(mesh => { globe.remove(mesh); mesh.dispose?.(); mesh.userData.low?.dispose(); if(mesh.userData.ownedGeometry)mesh.geometry.dispose(); if(mesh.userData.ownedMaterial)mesh.material.dispose(); }); staticMeshes.length = 0;
     towns.forEach(town => globe.remove(town.root)); towns.clear();
-    if (terrain) { globe.remove(terrain); terrain.geometry.dispose(); terrain.material.dispose(); }
-    if (water) { globe.remove(water); water.geometry.dispose(); water.material.dispose(); }
+    if (terrain&&!retainSurface) { globe.remove(terrain); terrain.geometry.dispose(); terrain.material.dispose(); }
+    if (water&&!retainSurface) { globe.remove(water); water.geometry.dispose(); water.material.dispose(); }
     bars.forEach(el => el.remove()); bars.clear(); hits.clear(); deaths.clear();
     texts.forEach(t => t.el.remove()); texts.length = 0;
   };
-  const buildWorld = s => {
-    disposeWorld(); state=s; targetsRef=s.targets; radius=BASE_RADIUS*Math.sqrt(mapScale(s.map));const home=s.towns[0].p;yaw=-Math.atan2(home[0],home[2]);pitch=Math.asin(home[1]);zoom=1;
+  const prepareWorld = async (s,stage,keepView=false) => {
+    const previous=[yaw,pitch,zoom];
+    disposeWorld(keepView); state=s; radius=BASE_RADIUS*Math.sqrt(mapScale(s.map));const home=s.towns[0].p;yaw=-Math.atan2(home[0],home[2]);pitch=Math.asin(home[1]);zoom=1;
     const roads=generateRoads(worldKey(s),s.towns[0].p,s.towns.slice(1));
     const fields=generateFields(worldKey(s),s.towns,roads);
-    const geo = new THREE.SphereGeometry(radius, 256, 192), positions = geo.attributes.position, normals = geo.attributes.normal, colors = [];
+    let geo=terrain?.geometry;
+    if(!keepView){
+    await stage("Поднимаем горы…");
+    geo = new THREE.SphereGeometry(radius, 256, 192);
+    const positions = geo.attributes.position, normals = geo.attributes.normal, colors = [];
     const color = new THREE.Color(), sand = new THREE.Color(0xaaa783), grass = new THREE.Color(0x829e64), meadow = new THREE.Color(0x93aa72), stone = new THREE.Color(0x90998b), snow = new THREE.Color(0xe2e8de);
     const tangent = new THREE.Vector3(), bitangent = new THREE.Vector3(), radial = new THREE.Vector3(), pa = new THREE.Vector3(), pb = new THREE.Vector3();
     const smooth = (lo, hi, value) => { const t = clamp((value - lo) / (hi - lo), 0, 1); return t * t * (3 - 2 * t); };
     for (let i = 0; i < positions.count; i++) {
+      if(i&&i%4096===0)await new Promise(resolve=>requestAnimationFrame(resolve));
       radial.fromBufferAttribute(positions, i).normalize(); const p = radial.toArray(), h = terrainHeight(p, worldKey(s));
       normal.copy(radial).multiplyScalar(radius + h); positions.setXYZ(i, normal.x, normal.y, normal.z);
       // Derive normals from the continuous height field, including sphere seams and poles.
@@ -118,10 +159,12 @@ export const createPlanetRenderer = (canvas, overlay) => {
     }
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .97 })); terrain.receiveShadow = true; globe.add(terrain);
-    water = new THREE.Mesh(new THREE.SphereGeometry(radius + SEA_LEVEL, 192, 128), new THREE.MeshStandardMaterial({ color: 0x477f86, roughness: .38, metalness: .12 })); globe.add(water);
-    for(const mesh of [...createRiverMeshes(worldKey(s),radius),...createFieldMeshes(fields,geo)]){globe.add(mesh);staticMeshes.push(mesh);}
+    water = new THREE.Mesh(new THREE.SphereGeometry(radius + SEA_LEVEL, 192, 128), breeze(new THREE.MeshStandardMaterial({ color: 0x477f86, roughness: .38, metalness: .12 }),clock,true)); globe.add(water);
+    }
+    await stage("Прокладываем дороги…");
+    for(const mesh of [...combineRibbons(createRiverMeshes(worldKey(s),radius)),...createFieldMeshes(fields,geo)]){globe.add(mesh);staticMeshes.push(mesh);}
     const parts = new Map(), seed=worldKey(s), roadPoints=[];
-    for(const mesh of createRoadMeshes(roads,seed,radius,geo)){globe.add(mesh);staticMeshes.push(mesh);}
+    for(const mesh of combineRibbons(createRoadMeshes(roads,seed,radius,geo))){globe.add(mesh);staticMeshes.push(mesh);}
     for(const road of roads){
       roadPoints.push(...road.points);
       const landmark=road.landmark;if(!landmark||landmark.type==='settlement')continue;
@@ -138,6 +181,8 @@ export const createPlanetRenderer = (canvas, overlay) => {
         staticPart(p,'foliage',0x67864d,[x,.22,z],[.1,.14,.1],null,parts);
       }
     }
+    await stage("Высаживаем леса…");
+    const plants={oak:[],fir:[],rocks:[],bush:[]};
     const vegetation=generateVegetation(seed,Math.min(12000,Math.round(8000*Math.sqrt(mapScale(s.map)))),fields);
     for(const [i,item] of vegetation.entries()){
       const {p,type,broadleaf,rotation}=item,size=item.size*TREE_SCALE;
@@ -146,32 +191,50 @@ export const createPlanetRenderer = (canvas, overlay) => {
       if(type==='deadwood'){
         staticPart(p,'cylinder',0x776045,[0,.025,0],[.025,.11,.025],[0,rotation,Math.PI/2],parts);
         staticPart(p,'cylinder',0x9b8054,[.065,.025,.02],[.025,.05,.025],null,parts);
-      }else if(type==='rock'){
-        staticPart(p,'rock',0x949c86,[0,.025,0],[.05,.04,.035],[0,rotation,.2],parts);
-      }else if(type==='tree'){
-        staticPart(p,'cylinder',0x796042,[0,.12*size,0],[.027*size,.24*size,.027*size],null,parts);
-        if(broadleaf){
-          staticPart(p,'foliage',i%2?0x4f7849:0x658851,[0,.34*size,0],[.17*size,.18*size,.15*size],null,parts);
-          staticPart(p,'foliage',0x6a8d52,[.07*size,.42*size,.015*size],[.12*size,.13*size,.12*size],null,parts);
-        }else{
-          staticPart(p,'cone',i%3?0x37674b:0x507e51,[0,.33*size,0],[.16*size,.4*size,.16*size],[0,rotation,0],parts);
-          staticPart(p,'cone',0x50794c,[0,.46*size,0],[.11*size,.25*size,.11*size],[0,rotation,0],parts);
-        }
-      }else if(type==='bush'){
-        for(let j=0;j<3;j++)staticPart(p,'foliage',j%2?0x789354:0x547b49,[(j-1)*.04*size,.045*size,Math.sin(j)*.025*size],[.055*size,.055*size,.05*size],null,parts);
+      }else if(['rock','tree','bush'].includes(type)){
+        const id=type==='tree'?(broadleaf?'oak':'fir'):type==='rock'?'rocks':'bush';
+        const scale=item.size*(type==='rock'?.38:type==='bush'?.58:.93);
+        const transform=attachmentMatrix(p,-.003,null,scale).clone().multiply(new THREE.Matrix4().makeRotationY(rotation));
+        plants[id].push({transform,center:new THREE.Vector3().setFromMatrixPosition(transform)});
       }else{
         for(let j=0;j<3;j++)staticPart(p,'blade',i%2?0x91a56a:0x71915b,[(j-1)*.025,.025*size,Math.sin(j)*.018],[.012*size,.07*size,.012*size],[.15,rotation,j*.15],parts);
         if(type==='flowers')for(let j=0;j<3;j++)staticPart(p,'foliage',i%2?0xe4c782:0xb4a3c4,[(j-1)*.025,.065*size,0],[.014,.012,.014],null,parts);
       }
     }
+    for(const [id,items] of Object.entries(plants)){
+      if(!items.length)continue;
+      const {geometry,material}=sceneryModel(id);
+      register(population(items,geometry,material,id==='bush'?.04:id==='rocks'?.055:.078,true,debug==='lod'));
+    }
+    for(const mesh of [terrain,water,...staticMeshes]){
+      if(mesh.isInstancedMesh)continue;
+      const compact=mesh.userData.compact??=surfaceChunks(mesh.geometry);
+      if(compact)surfaces.push(compact);
+    }
+    await stage('Собираем отряды…');
     for (const entry of parts.values()) addStaticBatch(entry.shape, entry.color, entry.matrices, !['paver','blade'].includes(entry.shape));
     for (let skin = 0; skin < 6; skin++) {
-      const entities = s.targets.filter(t => (t.skin || 0) === skin), batch = createRigBatch(createMonsterRig(skin), entities.length, globe);
-      batch.entities = entities; batch.zeroed = new Set(); monsters.set(skin, batch);
+      const entities = s.targets.filter(t => (t.skin || 0) === skin), batch = createRigBatch(compactRig(enemyRig(skin),"skin"+skin), entities.length, globe);
+      const baked=sceneryModel('enemy'+skin,enemyRig(skin));
+      batch.far=new THREE.InstancedMesh(overviewGeometry(baked.geometry,.042),baked.material,Math.max(1,entities.length));
+      batch.far.frustumCulled=false;
+      batch.far.receiveShadow=true;
+      globe.add(batch.far);
+      batch.cells=partition(entities.map((enemy,index)=>{
+        const transform=attachmentMatrix(enemy.p).clone();
+        const center=new THREE.Vector3(0,.15,0).applyMatrix4(transform);
+        return {enemy,index,transform,center,radius:.35};
+      }));
+      batch.visible=[];
+      monsters.set(skin,batch);
     }
+    contacts=contactBatch(s.targets.length+s.towns.length+Math.max(32,s.groups.length*2));
+    globe.add(contacts);
+    staticMeshes.push(contacts);
     sun.shadow.camera.left = -radius * 1.15; sun.shadow.camera.right = radius * 1.15;
     sun.shadow.camera.top = radius * 1.15; sun.shadow.camera.bottom = -radius * 1.15;
     sun.position.set(-radius * 1.4, radius * 2, radius * 2.2); sun.shadow.camera.far = radius * 8; sun.shadow.camera.updateProjectionMatrix();
+    if(keepView)[yaw,pitch,zoom]=previous;
     width = 0;
   };
   const resize = () => {
@@ -185,45 +248,151 @@ export const createPlanetRenderer = (canvas, overlay) => {
   };
   const syncTowns = s => {
     for (const town of s.towns) if (!towns.has(town.id)) {
-      const model = createTownModel(); model.root.matrixAutoUpdate = false; model.root.matrix.copy(attachmentMatrix(town.p));
+      const model = {root:sceneryModel('cottage')}; model.root.matrixAutoUpdate = false; model.root.matrix.copy(attachmentMatrix(town.p));
       model.root.traverse(child => { if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; } });
       model.node = town; globe.add(model.root); towns.set(town.id, model);
     }
   };
   const syncHeroes = s => {
     if (s.groups.length <= heroCapacity && heroBatch) return;
-    heroBatch?.dispose(); heroCapacity = Math.max(4, s.groups.length * 2);
-    heroBatch = createRigBatch(createHeroRig(), heroCapacity, globe, true);
-    for (let i = 0; i < heroCapacity; i++) heroBatch.set(i, zeroMatrix);
+    dirty=true;heroBatch?.dispose(); heroCapacity = Math.max(4, s.groups.length * 2);
+    heroBatch = createRigBatch(compactRig(heroRig(),"hero"), heroCapacity, globe, true);
+
+  };
+  const clock={value:0};
+  const contactMatrix=new THREE.Matrix4(),contactScale=new THREE.Vector3();
+  const contact=(matrix,r)=>{
+    if(contacts.count>=contacts.instanceMatrix.count)return;
+    contactMatrix.copy(matrix).scale(contactScale.set(r,1,r));
+    const a=contactMatrix.elements;
+    a[12]+=a[4]*.006;a[13]+=a[5]*.006;a[14]+=a[6]*.006;
+    contacts.setMatrixAt(contacts.count++,contactMatrix);
+  };
+  const active=new Map(), activeIds=new Set(), heroCenter=new THREE.Vector3();
+  const heroFrames=new WeakMap();
+  const finish=(batch,count)=>{
+    for(const mesh of batch.meshes)upload(mesh,count);
+  };
+  const changeQuality=q=>{
+    quality=q;
+    const profile=profiles[q];
+    renderer.setPixelRatio(Math.min(devicePixelRatio||1,profile.ratio));
+    sun.shadow.mapSize.setScalar(profile.shadow);
+    sun.shadow.map?.dispose();
+    sun.shadow.map=null;
+    dirty=true;
   };
   const draw = (s, time) => {
-    now = time; const changed=targetsRef!==s.targets,added=!changed&&towns.size!==s.towns.length;
-    if(changed||added){const view=[yaw,pitch,zoom];buildWorld(s);if(added)[yaw,pitch,zoom]=view;} state = s; resize(); syncTowns(s); syncHeroes(s);
-    globe.rotation.set(pitch, yaw, 0, 'XYZ'); globe.updateMatrixWorld(true);
-    camera.position.set(0, 0, radius + (baseDistance - radius) / zoom); camera.lookAt(0, 0, 0); camera.updateMatrixWorld();
-    const active = new Map(s.groups.filter(g => g.state === 'clear').map(g => [g.target, g]));
-    for (const batch of monsters.values()) {
-      batch.entities.forEach((enemy, index) => {
-        const death = deaths.get(enemy.id), deathAge = death === undefined ? -1 : time - death;
-        if (enemy.done && (deathAge < 0 || deathAge > .45)) {
-          if (!batch.zeroed.has(index)) { batch.set(index, zeroMatrix); batch.zeroed.add(index); } return;
+    const start=performance.now();
+    now=time;
+    clock.value=time;
+    state=s;
+    resize();
+    syncTowns(s);
+    syncHeroes(s);
+    const key=[yaw,pitch,zoom,width,height].join('/');
+    const moving=lastView!==key;
+    lastView=key;
+    const {fps,q}=sample(start,quality);
+    if(q!==quality)changeQuality(q);
+    const refresh=dirty||moving;
+    if(refresh){
+      globe.rotation.set(pitch,yaw,0,'XYZ');
+      globe.updateMatrixWorld(true);
+      camera.position.set(0,0,radius+(baseDistance-radius)/zoom);
+      camera.lookAt(0,0,0);
+      camera.updateMatrixWorld();
+      view.update(camera,globe,radius,height);
+      visibleStatic=0;
+      for(const compact of surfaces)compact(view);
+      for(const pop of populations)visibleStatic+=pop.update(view,quality);
+      for(const town of towns.values()){
+        heroCenter.set(0,.22,0).applyMatrix4(town.root.matrix);
+        town.root.visible=view.visible(heroCenter,.49);
+      }
+      for(const batch of monsters.values()){
+        batch.visible.length=0;
+        for(const cell of batch.cells){
+          if(!view.visible(cell.center,cell.radius))continue;
+          for(const item of cell.items){
+            if(!view.visible(item.center,item.radius))continue;
+            const px=view.pixels(item.center,.32);
+            if(px<1)continue;
+            item.lod=level(px,item.lod);
+            batch.visible.push(item);
+          }
         }
-        if (!front(enemy.p) && targetsRef === s.targets && batch.initialized) return;
-        const hit = hits.get(enemy.id), age = hit === undefined ? -1 : time - hit;
-        animateMonster(batch.rig, time + index * .74, active.has(enemy.id), age, deathAge);
-        batch.set(index, attachmentMatrix(enemy.p), age >= 0 && age < .09);
-      });
-      batch.initialized = true; batch.flush();
+      }
+      dirty=false;
     }
-    s.groups.forEach((group, i) => {
-      const pose = attackPose(s, group); animateHero(heroBatch.rig, group, pose, time);
-      let p = group.p;
-      const combat = group.state === 'clear' ? 1 : group.recovery > 0 ? group.recovery / group.recoveryDuration : 0;
+    contacts.count=0;
+    for(const town of towns.values())if(town.root.visible)contact(town.root.matrix,.32);
+    active.clear();
+    for(const g of s.groups)if(g.state==='clear')active.set(g.target,g);
+    let enemyCount=0,heroCount=0,animated=false,heroMotion=false;
+    for(const batch of monsters.values()){
+      let near=0,far=0,changed=refresh;
+      for(const item of batch.visible){
+        const {enemy,index,transform,lod}=item;
+        const death=deaths.get(enemy.id),deathAge=death===undefined?-1:time-death;
+        if(enemy.done&&(deathAge<0||deathAge>.45))continue;
+        const hit=hits.get(enemy.id),age=hit===undefined?-1:time-hit;
+        const fighting=active.has(enemy.id);
+        enemyCount++;
+        if(lod<3&&!enemy.done)contact(transform,.14);
+        if(lod>=2&&!fighting&&!enemy.done&&age<0){
+          batch.far.setMatrixAt(far++,transform);
+          continue;
+        }
+        const rate=lod>=3?12:lod===2?30:60;
+        const frame=Math.floor(time*rate);
+        if(refresh||item.slot!==near||item.frame!==frame||age>=0||enemy.done||item.fighting!==fighting){
+          poseEnemy(batch.rig,time+index*.74,fighting,age,deathAge);
+          batch.set(near,transform,age>=0&&age<.09);
+          item.frame=frame;
+          item.slot=near;
+          item.fighting=fighting;
+          changed=true;
+        }
+        near++;
+      }
+      if(refresh||batch.far.count!==far||batch.near!==near||hits.size||deaths.size){
+        upload(batch.far,far);
+        animated=true;
+      }
+      batch.near=near;
+      if(changed||refresh||batch.meshes[0].count!==near)finish(batch,near);
+      animated||=changed;
+    }
+    for(const group of s.groups){
+      heroCenter.set(...group.p).multiplyScalar(radius+.2);
+      if(!view.visible(heroCenter,.8)||view.pixels(heroCenter,.37)<1)continue;
+      const size=view.pixels(heroCenter,.37);
+      const frame=Math.floor(time*(size<15?12:size<40?30:60));
+      let cached=heroFrames.get(group);
+      if(!cached){cached={};heroFrames.set(group,cached);}
+      if(!refresh&&cached.slot===heroCount&&cached.frame===frame&&cached.state===group.state&&cached.carried===group.carried){
+        contact(cached.transform,.12);
+        heroCount++;
+        continue;
+      }
+      cached.slot=heroCount;cached.frame=frame;cached.state=group.state;cached.carried=group.carried;
+      heroMotion=true;
+      const pose=attackPose(s,group);
+      poseHero(heroBatch.rig,group,pose,time);
+      let p=group.p;
+      const combat=group.state==='clear'?1:group.recovery>0?group.recovery/group.recoveryDuration:0;
       if(combat&&group.heading){const offset=unit(group.p.map((v,j)=>v-group.heading[j]*.24/radius*combat));if(isWalkable(offset,worldKey(s))&&canTraverse(group.p,offset,worldKey(s)))p=offset;}
-      heroBatch.set(i, attachmentMatrix(p, 0, group.heading));
-    }); heroBatch.flush();
-    for (const town of towns.values()) town.flag.rotation.y = Math.sin(time * 3) * .08;
-    const activeIds = new Set();
+      cached.transform??=new THREE.Matrix4();
+      cached.transform.copy(attachmentMatrix(p,0,group.heading));
+      contact(cached.transform,.12);
+      heroBatch.set(heroCount++,cached.transform);
+    }
+    const heroChanged=heroBatch.meshes[0].count!==heroCount;
+    if(heroMotion||heroChanged||refresh)finish(heroBatch,heroCount);
+    for(const mesh of heroBatch.meshes)mesh.castShadow=quality>0;
+    renderer.shadowMap.needsUpdate=refresh||heroChanged||(quality>0&&heroMotion);
+    activeIds.clear();
     for (const group of active.values()) {
       const enemy = s.targets.find(t => t.id === group.target); if (!enemy) continue;
       activeIds.add(group.id); let el = bars.get(group.id);
@@ -241,7 +410,20 @@ export const createPlanetRenderer = (canvas, overlay) => {
     }
     for (const [id, at] of hits) if (time - at > .5) hits.delete(id);
     for (const [id, at] of deaths) if (time - at > .6) deaths.delete(id);
-    renderer.render(scene, camera);canvas.dataset.renderer='three-webgl2';canvas.dataset.zoom=zoom.toFixed(2);canvas.dataset.drawCalls=String(renderer.info.render.calls);canvas.dataset.triangles=String(renderer.info.render.triangles);canvas.dataset.worldRadius=radius.toFixed(2);
+    const ambient=quality>0&&time-lastAmbient>1/24;
+    if(!refresh&&!animated&&!heroChanged&&!heroMotion&&!texts.length&&!ambient)return;
+    lastAmbient=time;
+    upload(contacts,contacts.count);
+    renderer.render(scene,camera);
+    if(refresh||time-lastReport>.4){
+      lastReport=time;
+      const {calls,triangles}=renderer.info.render;
+
+      const visible=visibleStatic+enemyCount+heroCount;
+      const total=totalStatic+s.targets.length+s.groups.length;
+      Object.assign(canvas.dataset,{renderer:'three-webgl2',zoom:zoom.toFixed(2),drawCalls:calls,triangles,worldRadius:radius.toFixed(2),visible,quality});
+      if(panel)panel.textContent=String(fps)+' FPS · '+(performance.now()-start).toFixed(1)+' мс CPU'+'\n'+calls+' вызовов · '+triangles+' △\nВидно '+visible+' · скрыто '+(total-visible)+'\nКачество '+['низкое','среднее','высокое'][quality];
+    }
   };
   const event = (type, data) => {
     if (type === 'clear') deaths.set(data.id, now);
@@ -269,12 +451,12 @@ export const createPlanetRenderer = (canvas, overlay) => {
     return nearest;
   };
   return {
-    draw, event, pick, surfacePoint,
+    prepareWorld, draw, event, pick, surfacePoint,
     isLand: p => state && isNavigable(p,worldKey(state)),
     rotate: (dx, dy) => { const sensitivity = Math.max(50, fitRadius * Math.sqrt(zoom)); yaw += dx / sensitivity; pitch = clamp(pitch + dy / sensitivity, -1.35, 1.35); },
     zoomBy: factor => { zoom = clamp(zoom * factor, .7, 14 * Math.sqrt(state ? mapScale(state.map) : 1)); },
     resetView: () => { yaw = 0; pitch = .18; zoom = 1; },
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, heroWorldHeight: .37, radius }),
-    dispose: () => { disposeWorld(); heroBatch?.dispose(); renderer.dispose(); starsGeometry.dispose(); stars.material.dispose(); },
+    dispose: () => { panel?.remove(); disposeWorld(); heroBatch?.dispose(); renderer.dispose(); starsGeometry.dispose(); stars.material.dispose(); },
   };
 };
