@@ -1,0 +1,235 @@
+import * as THREE from './vendor/three.module.js';
+import { attackPose, mapScale, unit } from './engine.js';
+import { createHeroRig, animateHero, createMonsterRig, animateMonster, createRigBatch, createTownModel, sharedGeometry, modelMaterial } from './models-3d.js';
+
+const UP = new THREE.Vector3(0, 1, 0), WHITE = new THREE.Color(1, 1, 1);
+const BASE_RADIUS = 5;
+export const terrainHeight = (p, map) => .025 + .13 * (Math.sin(p[0] * 6 + map) * .46 + Math.cos(p[1] * 8 - p[2] * 4) * .33 + Math.sin(p[2] * 9 + p[0] * 5) * .21);
+const point = p => new THREE.Vector3(...p);
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+
+export const createPlanetRenderer = (canvas, overlay) => {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(35, 1, .05, 1000);
+  const globe = new THREE.Group(); scene.add(globe);
+  const hemisphere = new THREE.HemisphereLight(0xc8e1e9, 0x374b31, 2.2); scene.add(hemisphere);
+  const sun = new THREE.DirectionalLight(0xffebc6, 3.1); sun.position.set(-7, 11, 12); sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0005; sun.shadow.normalBias = .018; scene.add(sun);
+  const rim = new THREE.DirectionalLight(0x9abcca, .9); rim.position.set(6, -2, -8); scene.add(rim);
+  const raycaster = new THREE.Raycaster(), cursor = new THREE.Vector2(), temp = new THREE.Object3D();
+  const matrix = new THREE.Matrix4(), normal = new THREE.Vector3(), localHeading = new THREE.Vector3(), quaternion = new THREE.Quaternion();
+  const worldPosition = new THREE.Vector3(), worldNormal = new THREE.Vector3(), cameraDirection = new THREE.Vector3();
+  const inverseQuaternion = new THREE.Quaternion(), heading = new THREE.Vector3();
+  const zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  const staticMeshes = [], towns = new Map(), bars = new Map(), texts = [], monsters = new Map(), hits = new Map(), deaths = new Map();
+  let terrain = null, water = null, heroBatch = null, heroCapacity = 0, targetsRef = null, radius = BASE_RADIUS;
+  let state = null, yaw = 0, pitch = .18, zoom = 1, width = 0, height = 0, baseDistance = 1, fitRadius = 1, now = 0;
+
+  const starPositions = [];
+  for (let i = 0; i < 160; i++) {
+    const y = 1 - 2 * (i + .5) / 160, r = Math.sqrt(1 - y * y), a = i * 2.399963;
+    starPositions.push(Math.cos(a) * r * 90, y * 90, Math.sin(a) * r * 90);
+  }
+  const starsGeometry = new THREE.BufferGeometry(); starsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+  const stars = new THREE.Points(starsGeometry, new THREE.PointsMaterial({ color: 0x7dafa9, size: .07, transparent: true, opacity: .5, sizeAttenuation: true })); scene.add(stars);
+
+  const attachmentMatrix = (p, altitude = 0, direction = null, scale = 1) => {
+    normal.set(...p).normalize();
+    const h = Math.max(-.012, terrainHeight(p, state.map));
+    temp.position.copy(normal).multiplyScalar(radius + h + altitude);
+    temp.quaternion.setFromUnitVectors(UP, normal);
+    if (direction) {
+      inverseQuaternion.copy(temp.quaternion).invert(); localHeading.set(...direction).applyQuaternion(inverseQuaternion);
+      quaternion.setFromAxisAngle(UP, Math.atan2(localHeading.x, localHeading.z)); temp.quaternion.multiply(quaternion);
+    }
+    temp.scale.setScalar(scale); temp.updateMatrix(); return temp.matrix;
+  };
+  const front = p => {
+    normal.set(...p); worldNormal.copy(normal).applyQuaternion(globe.quaternion);
+    worldPosition.copy(worldNormal).multiplyScalar(radius); cameraDirection.copy(camera.position).sub(worldPosition);
+    return worldNormal.dot(cameraDirection) > -radius * .02;
+  };
+  const project = (p, altitude = 0) => {
+    normal.set(...p).normalize();
+    worldPosition.copy(normal).multiplyScalar(radius + Math.max(-.012, terrainHeight(p, state.map)) + altitude);
+    worldPosition.applyQuaternion(globe.quaternion).project(camera);
+    const x=(worldPosition.x+1)*width/2,y=(1-worldPosition.y)*height/2,inFrame=Math.abs(worldPosition.x)<1.1&&Math.abs(worldPosition.y)<1.1;return{x,y,visible:inFrame&&front(p)};
+  };
+  const addStaticBatch = (shape, color, entries, castShadow = false) => {
+    if (!entries.length) return;
+    const mesh = new THREE.InstancedMesh(sharedGeometry[shape], modelMaterial(color), entries.length);
+    entries.forEach((entry, i) => { mesh.setMatrixAt(i, entry); }); mesh.castShadow = castShadow; mesh.receiveShadow = true;
+    globe.add(mesh); staticMeshes.push(mesh);
+  };
+  const staticPart = (p, shape, color, position, scale, rotation, store) => {
+    matrix.copy(attachmentMatrix(p)); const child = new THREE.Object3D();
+    child.position.set(...position); child.scale.set(...scale); if (rotation) child.rotation.set(...rotation); child.updateMatrix();
+    const key = shape + ':' + color;
+    if (!store.has(key)) store.set(key, { shape, color, matrices: [] });
+    store.get(key).matrices.push(new THREE.Matrix4().multiplyMatrices(matrix, child.matrix));
+  };
+
+  const disposeWorld = () => {
+    for (const batch of monsters.values()) batch.dispose(); monsters.clear();
+    staticMeshes.forEach(mesh => { globe.remove(mesh); mesh.dispose(); }); staticMeshes.length = 0;
+    towns.forEach(town => globe.remove(town.root)); towns.clear();
+    if (terrain) { globe.remove(terrain); terrain.geometry.dispose(); terrain.material.dispose(); }
+    if (water) { globe.remove(water); water.geometry.dispose(); water.material.dispose(); }
+    bars.forEach(el => el.remove()); bars.clear(); hits.clear(); deaths.clear();
+    texts.forEach(t => t.el.remove()); texts.length = 0;
+  };
+  const buildWorld = s => {
+    disposeWorld(); state = s; targetsRef = s.targets; radius = BASE_RADIUS * Math.sqrt(mapScale(s.map));
+    const geo = new THREE.IcosahedronGeometry(radius, 4), positions = geo.attributes.position, colors = [];
+    const color = new THREE.Color();
+    for (let i = 0; i < positions.count; i++) {
+      normal.fromBufferAttribute(positions, i).normalize(); const p = normal.toArray(), h = terrainHeight(p, s.map);
+      normal.multiplyScalar(radius + h); positions.setXYZ(i, normal.x, normal.y, normal.z);
+    }
+    for (let i = 0; i < positions.count; i += 3) {
+      normal.set(0, 0, 0); for (let j = 0; j < 3; j++) normal.add(new THREE.Vector3().fromBufferAttribute(positions, i + j)); normal.normalize();
+      const p = normal.toArray(), h = terrainHeight(p, s.map), variation = Math.sin(i * 83.3) * .025;
+      color.set(h < -.02 ? 0x9b9973 : h > .07 ? 0x91a56f : h > .02 ? 0x7b9b61 : 0x6f9159); color.offsetHSL(variation * .2, 0, variation);
+      for (let j = 0; j < 3; j++) colors.push(color.r, color.g, color.b);
+    }
+    positions.needsUpdate = true; geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); geo.computeVertexNormals();
+    terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .97, flatShading: true })); terrain.receiveShadow = true; globe.add(terrain);
+    water = new THREE.Mesh(new THREE.IcosahedronGeometry(radius - .02, 4), new THREE.MeshStandardMaterial({ color: 0x477f86, roughness: .46, metalness: .12, flatShading: true })); globe.add(water);
+    const parts = new Map(), count = Math.min(2500, Math.round(500 * Math.sqrt(mapScale(s.map))));
+    for (let i = 0; i < count; i++) {
+      const y = 1 - 2 * (i + .5) / count, r = Math.sqrt(1 - y * y), angle = i * 2.399963;
+      const p = [Math.cos(angle) * r, y, Math.sin(angle) * r];
+      if (terrainHeight(p, s.map) < .005) continue;
+      if ([...s.targets, ...s.towns].some(t => (t.p[0]*p[0]+t.p[1]*p[1]+t.p[2]*p[2]) > Math.cos(.07 / Math.sqrt(mapScale(s.map))))) continue;
+      const size = .75 + (Math.sin(i * 33.2) + 1) * .15;
+      if (i % 7 === 0) {
+        staticPart(p, 'rock', 0x959b7c, [0, .07, 0], [.12 * size, .11 * size, .085 * size], [i, i * .6, 0], parts);
+      } else if (i % 11 === 0) {
+        staticPart(p, 'cylinder', 0xb5b69a, [0, .14, 0], [.055, .28, .055], null, parts);
+        staticPart(p, 'cylinder', 0xb5b69a, [.12, .09, 0], [.045, .18, .045], null, parts);
+      } else {
+        staticPart(p, 'cylinder', 0x796042, [0, .12 * size, 0], [.035 * size, .24 * size, .035 * size], null, parts);
+        staticPart(p, 'cone', i % 3 ? 0x426b4c : 0x567c50, [0, .36 * size, 0], [.17 * size, .47 * size, .17 * size], [0, i, 0], parts);
+      }
+    }
+    // Small islands under actors placed in a sea basin; still actual geometry.
+    s.targets.forEach(t => {
+      if (terrainHeight(t.p, s.map) < -.012) staticPart(t.p, 'cylinder', 0x9ba06d, [0, -.024, 0], [.16, .055, .15], null, parts);
+    });
+    for (const entry of parts.values()) addStaticBatch(entry.shape, entry.color, entry.matrices, true);
+    for (let skin = 0; skin < 6; skin++) {
+      const entities = s.targets.filter(t => (t.skin || 0) === skin), batch = createRigBatch(createMonsterRig(skin), entities.length, globe);
+      batch.entities = entities; batch.zeroed = new Set(); monsters.set(skin, batch);
+    }
+    sun.shadow.camera.left = -radius * 1.15; sun.shadow.camera.right = radius * 1.15;
+    sun.shadow.camera.top = radius * 1.15; sun.shadow.camera.bottom = -radius * 1.15;
+    sun.position.set(-radius * 1.4, radius * 2, radius * 2.2); sun.shadow.camera.far = radius * 8; sun.shadow.camera.updateProjectionMatrix();
+    width = 0;
+  };
+  const resize = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (w === width && h === height) return;
+    width = w; height = h; renderer.setSize(w, h, false); camera.aspect = w / h;
+    const top = h < 650 ? 165 : 215, bottom = h < 650 ? 125 : 175, available = Math.max(100, h - top - bottom);
+    const centerY = top + available / 2; fitRadius = Math.min(w * .465, available * .43);
+    baseDistance = radius * Math.sqrt(1 + Math.pow(h / (2 * fitRadius * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)), 2));
+    camera.setViewOffset(w, h, 0, h / 2 - centerY, w, h); camera.far = Math.max(1000, baseDistance * 5); camera.updateProjectionMatrix();
+  };
+  const syncTowns = s => {
+    for (const town of s.towns) if (!towns.has(town.id)) {
+      const model = createTownModel(); model.root.matrixAutoUpdate = false; model.root.matrix.copy(attachmentMatrix(town.p));
+      model.root.traverse(child => { if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; } });
+      model.node = town; globe.add(model.root); towns.set(town.id, model);
+    }
+  };
+  const syncHeroes = s => {
+    if (s.groups.length <= heroCapacity && heroBatch) return;
+    heroBatch?.dispose(); heroCapacity = Math.max(4, s.groups.length * 2);
+    heroBatch = createRigBatch(createHeroRig(), heroCapacity, globe, true);
+    for (let i = 0; i < heroCapacity; i++) heroBatch.set(i, zeroMatrix);
+  };
+  const draw = (s, time) => {
+    now = time; if (targetsRef !== s.targets) buildWorld(s); state = s; resize(); syncTowns(s); syncHeroes(s);
+    globe.rotation.set(pitch, yaw, 0, 'XYZ'); globe.updateMatrixWorld(true);
+    camera.position.set(0, 0, radius + (baseDistance - radius) / zoom); camera.lookAt(0, 0, 0); camera.updateMatrixWorld();
+    const active = new Map(s.groups.filter(g => g.state === 'clear').map(g => [g.target, g]));
+    for (const batch of monsters.values()) {
+      batch.entities.forEach((enemy, index) => {
+        const death = deaths.get(enemy.id), deathAge = death === undefined ? -1 : time - death;
+        if (enemy.done && (deathAge < 0 || deathAge > .45)) {
+          if (!batch.zeroed.has(index)) { batch.set(index, zeroMatrix); batch.zeroed.add(index); } return;
+        }
+        if (!front(enemy.p) && targetsRef === s.targets && batch.initialized) return;
+        const hit = hits.get(enemy.id), age = hit === undefined ? -1 : time - hit;
+        animateMonster(batch.rig, time + index * .74, active.has(enemy.id), age, deathAge);
+        batch.set(index, attachmentMatrix(enemy.p), age >= 0 && age < .09);
+      });
+      batch.initialized = true; batch.flush();
+    }
+    s.groups.forEach((group, i) => {
+      const pose = attackPose(s, group); animateHero(heroBatch.rig, group, pose, time);
+      let p = group.p;
+      const combat = group.state === 'clear' ? 1 : group.recovery > 0 ? group.recovery / group.recoveryDuration : 0;
+      if (combat && group.heading) p = unit(group.p.map((v, j) => v - group.heading[j] * .24 / radius * combat));
+      heroBatch.set(i, attachmentMatrix(p, 0, group.heading));
+    }); heroBatch.flush();
+    for (const town of towns.values()) town.flag.rotation.y = Math.sin(time * 3) * .08;
+    const activeIds = new Set();
+    for (const group of active.values()) {
+      const enemy = s.targets.find(t => t.id === group.target); if (!enemy) continue;
+      activeIds.add(group.id); let el = bars.get(group.id);
+      if (!el) { el = document.createElement('div'); el.className = 'battlebar-3d'; el.innerHTML = '<i></i>'; overlay.appendChild(el); bars.set(group.id, el); }
+      const screen = project(enemy.p, .43); el.hidden = !screen.visible;
+      el.style.transform = `translate3d(${screen.x}px,${screen.y}px,0)`;
+      el.firstElementChild.style.width = Math.max(0, 100 * (1 - group.hp / group.maxHp)) + '%';
+    }
+    for (const [id, el] of bars) if (!activeIds.has(id)) { el.remove(); bars.delete(id); }
+    for (let i = texts.length - 1; i >= 0; i--) {
+      const text = texts[i], age = time - text.at;
+      if (age > 1.2) { text.el.remove(); texts.splice(i, 1); continue; }
+      const screen = project(text.p, .36 + age * .15); text.el.hidden = !screen.visible;
+      text.el.style.transform = `translate3d(${screen.x}px,${screen.y}px,0)`; text.el.style.opacity = String(Math.min(1, (1.2 - age) * 2));
+    }
+    for (const [id, at] of hits) if (time - at > .5) hits.delete(id);
+    for (const [id, at] of deaths) if (time - at > .6) deaths.delete(id);
+    renderer.render(scene, camera);canvas.dataset.renderer='three-webgl2';canvas.dataset.zoom=zoom.toFixed(2);canvas.dataset.drawCalls=String(renderer.info.render.calls);canvas.dataset.triangles=String(renderer.info.render.triangles);canvas.dataset.worldRadius=radius.toFixed(2);
+  };
+  const event = (type, data) => {
+    if (type === 'clear') deaths.set(data.id, now);
+    if (type === 'hit') hits.set(data.targetId, now);
+    if ((type !== 'hit' && type !== 'deposit') || texts.length >= 60) return;
+    const el = document.createElement('span'); el.className = 'floating-3d' + (data.critical ? ' critical' : '');
+    el.textContent = type === 'deposit' ? '+' + Math.floor(data.value) + ' ◆' : (data.critical ? 'КРИТ ' : '') + Math.round(data.damage);
+    overlay.appendChild(el); texts.push({ el, p: [...data.p], at: now });
+  };
+  const surfacePoint = (clientX, clientY) => {
+    if (!terrain) return null;
+    const rect = canvas.getBoundingClientRect(); cursor.set((clientX - rect.left) / rect.width * 2 - 1, -(clientY - rect.top) / rect.height * 2 + 1);
+    raycaster.setFromCamera(cursor, camera); const intersection = raycaster.intersectObjects([terrain, water], false)[0];
+    return intersection ? globe.worldToLocal(intersection.point.clone()).normalize().toArray() : null;
+  };
+  const pick = (clientX, clientY) => {
+    if (!state) return null;
+    const rect = canvas.getBoundingClientRect(), x = clientX - rect.left, y = clientY - rect.top;
+    let nearest = null, distance = 21;
+    for (const node of [...state.targets, ...state.towns]) {
+      if (node.done) continue;
+      const screen = project(node.p, node.kind === 'monster' ? .13 : .2); if (!screen.visible) continue;
+      const d = Math.hypot(screen.x - x, screen.y - y); if (d < distance) { nearest = node; distance = d; }
+    }
+    return nearest;
+  };
+  return {
+    draw, event, pick, surfacePoint,
+    isLand: p => state && terrainHeight(p, state.map) >= -.02,
+    rotate: (dx, dy) => { const sensitivity = Math.max(50, fitRadius * Math.sqrt(zoom)); yaw += dx / sensitivity; pitch = clamp(pitch + dy / sensitivity, -1.35, 1.35); },
+    zoomBy: factor => { zoom = clamp(zoom * factor, .7, 14 * Math.sqrt(state ? mapScale(state.map) : 1)); },
+    resetView: () => { yaw = 0; pitch = .18; zoom = 1; },
+    stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, heroWorldHeight: .37, radius }),
+    dispose: () => { disposeWorld(); heroBatch?.dispose(); renderer.dispose(); starsGeometry.dispose(); stars.material.dispose(); },
+  };
+};

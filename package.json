@@ -4,10 +4,20 @@
   "private": true,
   "type": "module",
   "description": "Мобильная incremental-игра про гильдию авантюристов на маленькой планете",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "test": "node tests/simulation.mjs",
-    "test:balance": "node tests/balance.mjs"
+    "test:balance": "node tests/balance.mjs",
+    "prepare:vendor": "node scripts/prepare-vendor.mjs",
+    "predev": "npm run prepare:vendor",
+    "build": "npm run prepare:vendor",
+    "test:3d": "node tests/renderer-3d.mjs",
+    "pretest:3d": "npm run prepare:vendor"
+  },
+  "dependencies": {
+    "three": "0.187.0"
   }
 }

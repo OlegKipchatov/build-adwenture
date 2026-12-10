@@ -4,3 +4,5 @@ node_modules/
 .env.*
 .openai/
 *.tar.gz
+
+dist/vendor/
