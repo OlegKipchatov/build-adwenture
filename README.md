@@ -23,6 +23,7 @@ npm run test:balance
 npm run test:3d
 npm run test:navigation
 npm run test:landscape
+npm run test:nature
 ```
 
 ## Как играть
@@ -65,3 +66,5 @@ npm run test:landscape
 Стек: JavaScript ES modules, HTML, CSS, Three.js / WebGL 2. Все модели — собственная геометрия; внешние шрифты, картинки и GLB не загружаются. [Устройство 3D-рендера](docs/renderer-3d.md).
 
 Дорожная сеть: один непрерывный каменный тракт вокруг планеты и грунтовые тропы к ориентирам и поселениям. [Спецификация дорог](docs/roads.md).
+
+[Правила природных областей](docs/world-generation.md): лесные массивы и поляны, водосборы и реки, поля и лесополосы возле поселений.

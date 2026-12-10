@@ -26,7 +26,7 @@ export const monsterCount=map=>180*mapScale(map);
 const newTarget=(s,i)=>({id:'m'+i,kind:'monster',p:spawnOnLand(i,worldKey(s)),floors:1,skin:(i+s.map-1)%6,done:0,reserved:null});
 export const expandMap=s=>{const ids=new Set(s.targets.map(t=>t.id));for(let i=0;i<monsterCount(s.map);i++)if(!ids.has('m'+i))s.targets.push(newTarget(s,i));s.targets.forEach(t=>{if(!Number.isInteger(t.skin))t.skin=(Number(t.id.slice(1))+s.map-1)%6;});};
 export const migrate=old=>{
-  if(!old||![2,3,4,5,6,7,8,9,10].includes(old.version))return fresh();
+  if(!old||![2,3,4,5,6,7,8,9,10,11].includes(old.version))return fresh();
   old.perks={level:0,groups:0,gold:0,discount:0,...old.perks};
   if(!old.training){const level=Math.max(1+old.perks.level,...old.groups.map(g=>g.level||1));old.training={damage:level,attack:1,crit:1,move:1};}
   if(old.version<7){
@@ -43,13 +43,13 @@ export const migrate=old=>{
     for(const t of old.targets)if(t.reserved&&!old.groups.some(g=>g.id===t.reserved&&g.target===t.id&&g.state==='clear'))t.reserved=null;
     old.cleared=old.targets.reduce((n,t)=>n+t.done,0);
   }
-  if(old.version<10||!old.worldSeed){
+  if(old.version<11||!old.worldSeed){
     old.worldSeed=newWorldSeed();
     old.towns=old.towns.map(t=>({...t,p:nearestNavigable(t.p,worldKey(old))}));
     old.targets=old.targets.map((t,i)=>({...t,p:spawnOnLand(i,worldKey(old))}));
     for(const g of old.groups){g.p=nearestNavigable(g.p,worldKey(old));if(g.state==='clear'){const t=old.targets.find(t=>t.id===g.target);if(t)g.p=[...t.p];}g.route=null;g.routeIndex=0;g.routeTarget=null;g.returnBaseId=null;}
   }
-  old.version=10;for(const g of old.groups)delete g.level;return old;
+  old.version=11;for(const g of old.groups)delete g.level;return old;
 };
 
 export const reward=(s,t)=>Math.round(worldProfit(s.map)*(1+s.perks.gold*.2)*100)/100;
@@ -57,7 +57,7 @@ const nearest=(p,list)=>{let best=null,score=-Infinity;for(const t of list){cons
 export const addGroup=s=>{const id=s.nextId++;s.groups.push({id,p:[...s.towns[s.towns.length-1].p],state:'idle',target:null,remaining:0,carried:0,recovery:0,baseId:s.towns[s.towns.length-1].id});};
 export const newWorldSeed=()=>1000+Math.floor(Math.random()*2147482000);
 export const makeMap=(s,seed=newWorldSeed())=>{s.worldSeed=seed;s.towns=[{id:'home',p:nearestNavigable(point(.12,0),worldKey(s))}];s.targets=[];expandMap(s);s.groups.forEach(g=>Object.assign(g,{p:[...s.towns[0].p],state:'idle',target:null,carried:0,remaining:0,recovery:0,recoveryDuration:0,baseId:s.towns[0].id,route:null,routeIndex:0,routeTarget:null,returnBaseId:null,returnTownCount:0}));};
-export const fresh=(perks={level:0,groups:0,gold:0,discount:0},bank=0)=>{const s={version:10,training:{damage:1+perks.level,attack:1,crit:1,move:1},map:1,gold:0,bank,perks:{level:0,groups:0,gold:0,discount:0,...perks},earned:0,cleared:0,nextId:1,groups:[],towns:[],targets:[]};makeMap(s);for(let i=0;i<1+perks.groups;i++)addGroup(s);return s;};
+export const fresh=(perks={level:0,groups:0,gold:0,discount:0},bank=0)=>{const s={version:11,training:{damage:1+perks.level,attack:1,crit:1,move:1},map:1,gold:0,bank,perks:{level:0,groups:0,gold:0,discount:0,...perks},earned:0,cleared:0,nextId:1,groups:[],towns:[],targets:[]};makeMap(s);for(let i=0;i<1+perks.groups;i++)addGroup(s);return s;};
 export const nextMap=s=>{s.map++;makeMap(s);};
 export const complete=s=>s.targets.every(t=>t.done>=t.floors)&&s.groups.every(g=>g.state==='idle'&&g.carried===0);
 export const attackTiming=s=>{const interval=stats(s).interval;return{windup:interval*.7,swing:interval*.3,recovery:Math.min(.18,interval*.15)};};

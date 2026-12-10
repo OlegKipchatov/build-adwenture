@@ -1,3 +1,5 @@
+import { biomeAt,generateFields } from './ecology.js';
+import { createRiverMeshes,createFieldMeshes } from './nature-3d.js';
 import { createRoadMeshes } from './roads-3d.js';
 import { generateRoads, generateVegetation } from './scenery.js';
 import { terrainHeight, terrainType, mountainInfluence, isWalkable, SEA_LEVEL, TREE_SCALE } from './terrain.js';
@@ -89,6 +91,8 @@ export const createPlanetRenderer = (canvas, overlay) => {
   };
   const buildWorld = s => {
     disposeWorld(); state=s; targetsRef=s.targets; radius=BASE_RADIUS*Math.sqrt(mapScale(s.map));const home=s.towns[0].p;yaw=-Math.atan2(home[0],home[2]);pitch=Math.asin(home[1]);zoom=1;
+    const roads=generateRoads(worldKey(s),s.towns[0].p,s.towns.slice(1));
+    const fields=generateFields(worldKey(s),s.towns,roads);
     const geo = new THREE.SphereGeometry(radius, 256, 192), positions = geo.attributes.position, normals = geo.attributes.normal, colors = [];
     const color = new THREE.Color(), sand = new THREE.Color(0xaaa783), grass = new THREE.Color(0x829e64), meadow = new THREE.Color(0x93aa72), stone = new THREE.Color(0x90998b), snow = new THREE.Color(0xe2e8de);
     const tangent = new THREE.Vector3(), bitangent = new THREE.Vector3(), radial = new THREE.Vector3(), pa = new THREE.Vector3(), pb = new THREE.Vector3();
@@ -109,13 +113,14 @@ export const createPlanetRenderer = (canvas, overlay) => {
       const snowLine = .65 + Math.sin(p[0]*73+p[2]*41)*.035;
       color.lerp(snow, smooth(snowLine, snowLine+.22, h) * (1-smooth(.25,.65,slope)));
       const variation = Math.sin(p[0] * 19 + p[1] * 11) * Math.cos(p[2] * 15 - p[1] * 7) * .012;
+      const biome=biomeAt(p,worldKey(s));if(h>SEA_LEVEL&&biome.mountains<.02){color.lerp(new THREE.Color(0x456f43),biome.forest*.34);color.lerp(new THREE.Color(0xa6b778),biome.clearing*.15);}
       color.offsetHSL(0, 0, variation); colors.push(color.r, color.g, color.b);
     }
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .97 })); terrain.receiveShadow = true; globe.add(terrain);
     water = new THREE.Mesh(new THREE.SphereGeometry(radius + SEA_LEVEL, 192, 128), new THREE.MeshStandardMaterial({ color: 0x477f86, roughness: .38, metalness: .12 })); globe.add(water);
+    for(const mesh of [...createRiverMeshes(worldKey(s),radius),...createFieldMeshes(fields,geo)]){globe.add(mesh);staticMeshes.push(mesh);}
     const parts = new Map(), seed=worldKey(s), roadPoints=[];
-    const roads=generateRoads(seed,s.towns[0].p,s.towns.slice(1));
     for(const mesh of createRoadMeshes(roads,seed,radius,geo)){globe.add(mesh);staticMeshes.push(mesh);}
     for(const road of roads){
       roadPoints.push(...road.points);
@@ -133,12 +138,17 @@ export const createPlanetRenderer = (canvas, overlay) => {
         staticPart(p,'foliage',0x67864d,[x,.22,z],[.1,.14,.1],null,parts);
       }
     }
-    const vegetation=generateVegetation(seed,Math.min(12000,Math.round(3200*Math.sqrt(mapScale(s.map)))));
+    const vegetation=generateVegetation(seed,Math.min(12000,Math.round(8000*Math.sqrt(mapScale(s.map)))),fields);
     for(const [i,item] of vegetation.entries()){
       const {p,type,broadleaf,rotation}=item,size=item.size*TREE_SCALE;
-      if([...s.targets,...s.towns].some(t=>t.p.reduce((v,x,j)=>v+x*p[j],0)>Math.cos(.065/radius*5)))continue;
-      if(roadPoints.some(q=>q.reduce((v,x,j)=>v+x*p[j],0)>Math.cos(.065/radius)))continue;
-      if(type==='tree'){
+      if([...s.targets,...s.towns].some(t=>t.p.reduce((v,x,j)=>v+x*p[j],0)>Math.cos(.2/radius)))continue;
+      if(roadPoints.some(q=>q.reduce((v,x,j)=>v+x*p[j],0)>Math.cos((type==='tree'?.16:.08)/radius)))continue;
+      if(type==='deadwood'){
+        staticPart(p,'cylinder',0x776045,[0,.025,0],[.025,.11,.025],[0,rotation,Math.PI/2],parts);
+        staticPart(p,'cylinder',0x9b8054,[.065,.025,.02],[.025,.05,.025],null,parts);
+      }else if(type==='rock'){
+        staticPart(p,'rock',0x949c86,[0,.025,0],[.05,.04,.035],[0,rotation,.2],parts);
+      }else if(type==='tree'){
         staticPart(p,'cylinder',0x796042,[0,.12*size,0],[.027*size,.24*size,.027*size],null,parts);
         if(broadleaf){
           staticPart(p,'foliage',i%2?0x4f7849:0x658851,[0,.34*size,0],[.17*size,.18*size,.15*size],null,parts);

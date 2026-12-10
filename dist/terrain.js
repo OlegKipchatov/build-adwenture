@@ -1,4 +1,4 @@
-import { landscapeFields } from './landscape.js';
+import { landscapeFields,baseLandscapeFields } from './landscape.js';
 // Shared deterministic terrain rules for rendering, spawning, placement and routing.
 export const SEA_LEVEL = -.02;
 export const TREE_SCALE = .6;
@@ -17,7 +17,7 @@ const world = seed => {
 };
 const centers = map => map>=1000?world(map).mountains:mountainSeeds;
 export const mountainInfluence = (p, map) => {
-  if(map>=1000)return landscapeFields(p,map).mountains;
+  if(map>=1000)return baseLandscapeFields(p,map).mountains;
   const angle=map>=1000?0:(map-1)*.43,c=Math.cos(angle),s=Math.sin(angle);let peak=0;
   for(const seed of centers(map)){const x=seed[0]*c+seed[2]*s,z=-seed[0]*s+seed[2]*c;
     const dot=p[0]*x+p[1]*seed[1]+p[2]*z;
@@ -58,6 +58,12 @@ export const terrainHeight = (p, map) => {
   const rolling=.012*Math.sin(p[0]*9+config.phase)*Math.cos(p[2]*8-p[1]*5);
   return .055+rolling-.2*basin+mountainRelief(p,map);
 };
-export const terrainType = (p,map) => mountainInfluence(p,map)>.04?'mountain':terrainHeight(p,map)<SEA_LEVEL?'water':'land';
+export const terrainType = (p,map) => {
+  if(map>=1000){const f=landscapeFields(p,map);return f.river?'water':f.mountains>.04?'mountain':f.height<SEA_LEVEL?'water':'land';}
+  return mountainInfluence(p,map)>.04?'mountain':terrainHeight(p,map)<SEA_LEVEL?'water':'land';
+};
 // Clearance prevents narrow shoreline or foothill edges from clipping the models.
-export const isWalkable = (p,map) => mountainInfluence(p,map)<=.02&&terrainHeight(p,map)>=0;
+export const isWalkable = (p,map) => {
+  if(map>=1000){const f=landscapeFields(p,map);return !f.river&&f.mountains<=.02&&f.height>=0;}
+  return mountainInfluence(p,map)<=.02&&terrainHeight(p,map)>=0;
+};

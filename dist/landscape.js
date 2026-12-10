@@ -1,3 +1,4 @@
+import { drainage } from './hydrology.js';
 // Continuous, seed-driven landscape fields. Coordinates are on the unit sphere.
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
@@ -23,7 +24,7 @@ const configuration=seed=>{
   }
   cache.set(seed,features);if(cache.size>8)cache.delete(cache.keys().next().value);return features;
 };
-export const landscapeFields=(p,seed)=>{
+export const baseLandscapeFields=(p,seed)=>{
   let sea=0,mountains=0,relief=0;
   for(const f of configuration(seed)){
     if(dot(p,f.center)<Math.cos(f.length+.19))continue;
@@ -38,10 +39,12 @@ export const landscapeFields=(p,seed)=>{
       const coast=(noise3(p,f.seed+31,31)-.5)*.24+(noise3(p,f.seed+97,67)-.5)*.1;
       sea=Math.max(sea,smooth((1.12-transverse+coast)/.7)*smooth((1.03-along)*9));
     }else{
-      const footprint=smooth(1-transverse)*smooth((1-along)*5);mountains=Math.max(mountains,footprint);
+      const branchT=(u/f.length+.05)/.72,branchV=bend+Math.sin(f.phase)*branchT*.19;
+      const branchTransverse=Math.abs(v-branchV+warp)/(width*.65),branchEnvelope=smooth(branchT*7)*smooth((1-branchT)*5);
+      const footprint=Math.max(smooth(1-transverse)*smooth((1-along)*5),smooth(1-branchTransverse)*branchEnvelope*.7);mountains=Math.max(mountains,footprint);
       const peaks=.62+.24*Math.sin(u*23+f.phase)+.14*Math.sin(u*49-f.phase);
       const erosion=.72+.28*(1-Math.abs(noise3(p,f.seed,48)*2-1));
-      const ridge=Math.pow(Math.max(0,1-transverse),1.25);
+      const ridge=Math.max(Math.pow(Math.max(0,1-transverse),1.25),Math.pow(Math.max(0,1-branchTransverse),1.4)*branchEnvelope*.6);
       relief=Math.max(relief,f.height*ridge*smooth((1-along)*4)*peaks*erosion);
     }
   }
@@ -49,3 +52,12 @@ export const landscapeFields=(p,seed)=>{
   return{height:.06+rolling-.2*sea+relief,mountains};
 };
 export const vegetationDensity=(p,seed)=>noise3(p,seed+2017,7)*.7+noise3(p,seed+987,19)*.3;
+
+export const worldRivers=seed=>drainage(seed,baseLandscapeFields);
+export const landscapeFields=(p,seed)=>{
+  const fields=baseLandscapeFields(p,seed),river=worldRivers(seed).sample(p);
+  if(!river)return {...fields,river:0,riverDistance:1};
+  const valley=smooth(1-river.ratio/3.5),channel=smooth((1.45-river.ratio)/.55),bank=Math.max(fields.height,river.level+.008);
+  const height=fields.height*(1-valley)+bank*valley;
+  return {...fields,height:height*(1-channel)+(river.level-.014)*channel,river:river.ratio<1.1?1:0,riverDistance:river.distance,riverLevel:river.level};
+};

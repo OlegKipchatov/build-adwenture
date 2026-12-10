@@ -1,3 +1,4 @@
+import { biomeAt,insideField,generateWindbreaks } from './ecology.js';
 import { seededRandom,vegetationDensity } from './landscape.js';
 import { spawnOnLand,findRoute,canTraverse,nearestNavigable } from './navigation.js';
 import { isWalkable } from './terrain.js';
@@ -16,7 +17,7 @@ const roundedPath=(polyline,seed,closed=false)=>{
     let trim=Math.min(.18,before*.42,after*.42),curve=null;
     for(let attempt=0;attempt<10;attempt++,trim*=.5){
       const start=interpolate(corner,a,trim/before),end=interpolate(corner,b,trim/after),candidate=[];
-      for(let j=0;j<=32;j++){const t=j/32;candidate.push(normalize(start.map((v,k)=>(1-t)*(1-t)*v+2*(1-t)*t*corner[k]+t*t*end[k])));}
+      for(let j=0;j<=64;j++){const t=j/64;candidate.push(normalize(start.map((v,k)=>(1-t)*(1-t)*v+2*(1-t)*t*corner[k]+t*t*end[k])));}
       if(candidate.every((p,j)=>isWalkable(p,seed)&&(!j||canTraverse(candidate[j-1],p,seed,ROAD_CLEARANCE)))){curve=candidate;break;}
     }
     controls.push(...(curve||[corner]));
@@ -68,14 +69,24 @@ export const generateRoads=(seed,home,settlements=[])=>{
   for(const town of settlements)attach(town.p,{type:'settlement',townId:town.id});
   return roads;
 };
-export const generateVegetation=(seed,count)=>{
+export const generateVegetation=(seed,count,fields=[])=>{
   const rand=seededRandom(seed^0x4ab981),items=[];
   for(let i=0;i<count;i++){
     const y=1-2*(i+.5)/count,a=i*2.399963+(rand()-.5)*.045,r=Math.sqrt(1-y*y),p=[Math.cos(a)*r,y,Math.sin(a)*r];
     if(!isWalkable(p,seed))continue;
-    const density=vegetationDensity(p,seed);if(rand()>.15+density*.95)continue;
-    const roll=rand(),type=density>.56&&roll<.68?'tree':roll<.3?'tree':roll<.67?'bush':roll<.94?'grass':'flowers';
-    items.push({p,type,broadleaf:rand()>.42,size:.75+rand()*.5,rotation:rand()*Math.PI*2});
+    if(insideField(p,fields))continue;
+    const biome=biomeAt(p,seed),density=biome.density;
+    const roll=rand();let type;
+    if(biome.height>.45)continue;
+    if(density>.5&&roll<.024)type='deadwood';
+    else if(roll<.012&&biome.height>.1)type='rock';
+    else if(density>.35&&roll<density*.9)type='tree';
+    else if(roll<density*.35+.025)type='bush';
+    else if(density<.2&&rand()<.006)type='tree';
+    else if(rand()<.24)type=biome.clearing>.4||biome.river<.04?'flowers':'grass';
+    else if(roll<.012)type='tree';else continue;
+    const broadleaf=rand()<.86?biome.species==='broadleaf':biome.species!=='broadleaf';
+    items.push({p,type,broadleaf,size:.65+rand()*.65,rotation:rand()*Math.PI*2});
   }
-  return items;
+  return [...items,...generateWindbreaks(seed,fields)];
 };
