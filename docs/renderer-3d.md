@@ -4,11 +4,11 @@ Branch: `feat/3d-renderer`. Combat and economy are retained; movement now uses s
 
 ## Rendering
 
-Three.js 0.187.0, WebGL 2, perspective camera, a real faceted sphere with elevation and a separate water mesh. Hemisphere, directional and rim lights illuminate MeshStandardMaterial surfaces; directional shadow mapping gives ground contact and volume. The canvas covers the viewport and keeps the existing mobile HUD.
+Three.js 0.187.0, WebGL 2, perspective camera, a smooth elevated sphere with elevation and a separate water mesh. Hemisphere, directional and rim lights illuminate MeshStandardMaterial surfaces; directional shadow mapping gives ground contact and volume. The canvas covers the viewport and keeps the existing mobile HUD.
 
 The planet radius is 5 world units multiplied by the square root of the world's size factor. Model dimensions are fixed world units: hero body approximately 0.37 high, trees approximately 0.372, houses approximately 0.49. Model scale does not change during combat, on zoom, or to compensate for a larger world. Camera distance changes for zoom and viewport framing.
 
-`dist/models-3d.js` defines original models from boxes, cylinders, cones and icosahedra. One articulated adventurer represents a group. The six enemy appearances remain recognizable. No sprites, billboard characters, downloaded models, textures or runtime CDN requests are used. Damage text and battle progress use a DOM overlay, not character imagery.
+`dist/models-3d.js` defines original models from rounded boxes, cylinders, cones and smooth spheres. One articulated adventurer represents a group. The six enemy appearances remain recognizable. No sprites, billboard characters, downloaded models, textures or runtime CDN requests are used. Damage text and battle progress use a DOM overlay, not character imagery.
 
 ## Animation
 
@@ -18,7 +18,7 @@ Hero leg and arm joints follow the simulation's travelled-distance gait. Attack 
 
 Repeated scenery uses InstancedMesh. Each enemy skin has a shared articulated prototype; its leaf transforms are evaluated into instanced batches, keeping draw-call count independent of enemy count. Back-side idle animation work is skipped after initialization. Defeated instance transforms are zeroed. GPU instance resources and world-specific geometries are disposed when replacing a world.
 
-First-world browser observation: approximately 150 render calls and 94,000 triangles, including the scene's shadow work. This is a desktop cloud-browser observation, not a mobile-device FPS guarantee. Pixel ratio is capped at 1.75; shadow resolution is 1024. Further testing on real iPhone hardware remains useful.
+First-world browser observation: approximately 150 render calls and 499,000 triangles, including the scene's shadow work. This is a desktop cloud-browser observation, not a mobile-device FPS guarantee. Pixel ratio is capped at 1.75; shadow resolution is 2048. Further testing on real iPhone hardware remains useful.
 
 ## Interaction and build
 
@@ -33,3 +33,7 @@ Tests: `npm run test:navigation` for walkable spawning, obstacle detours, route 
 `terrain.js` supplies the same elevation, sea level and mountain exclusion zones to rendering and simulation. Seven mountain clusters have rock slopes and snowy peaks. Trees use 60% of their previous dimensions. A subdivided icosphere supplies a connected land navigation graph; A* routes are smoothed only where the full arc is walkable. Monsters and bases use the largest connected land region so every target is reachable. Heroes follow cached waypoints rather than crossing water or mountains. A return trip keeps its destination unless a new base is built.
 
 Save version 8 relocates old bases, enemies and heroes onto accessible land, preserves economy and cleared targets, and invalidates obsolete routes.
+
+## Smooth surfaces
+
+Terrain and sea use indexed 192 × 128 sphere grids. Terrain normals are derived from central differences of the shared continuous height field, including the seam and poles. Elevation-based vertex colors blend shore, grass, rock and snow without per-triangle color noise. Rounded boxes preserve previous dimensions; spheres, cones and cylinders use smooth normals and denser radial segments. Instancing and articulated animations are retained. The renderer uses built-in antialiasing and the supported PCF shadow map.

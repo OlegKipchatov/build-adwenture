@@ -21,7 +21,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
   const globe = new THREE.Group(); scene.add(globe);
   const hemisphere = new THREE.HemisphereLight(0xc8e1e9, 0x374b31, 2.2); scene.add(hemisphere);
   const sun = new THREE.DirectionalLight(0xffebc6, 3.1); sun.position.set(-7, 11, 12); sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0005; sun.shadow.normalBias = .018; scene.add(sun);
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalBias = .018; scene.add(sun);
   const rim = new THREE.DirectionalLight(0x9abcca, .9); rim.position.set(6, -2, -8); scene.add(rim);
   const raycaster = new THREE.Raycaster(), cursor = new THREE.Vector2(), temp = new THREE.Object3D();
   const matrix = new THREE.Matrix4(), normal = new THREE.Vector3(), localHeading = new THREE.Vector3(), quaternion = new THREE.Quaternion();
@@ -87,21 +87,27 @@ export const createPlanetRenderer = (canvas, overlay) => {
   };
   const buildWorld = s => {
     disposeWorld(); state=s; targetsRef=s.targets; radius=BASE_RADIUS*Math.sqrt(mapScale(s.map));const home=s.towns[0].p;yaw=-Math.atan2(home[0],home[2]);pitch=Math.asin(home[1]);zoom=1;
-    const geo = new THREE.IcosahedronGeometry(radius, 5), positions = geo.attributes.position, colors = [];
-    const color = new THREE.Color();
+    const geo = new THREE.SphereGeometry(radius, 192, 128), positions = geo.attributes.position, normals = geo.attributes.normal, colors = [];
+    const color = new THREE.Color(), sand = new THREE.Color(0xaaa783), grass = new THREE.Color(0x829e64), meadow = new THREE.Color(0x93aa72), stone = new THREE.Color(0x90998b), snow = new THREE.Color(0xe2e8de);
+    const tangent = new THREE.Vector3(), bitangent = new THREE.Vector3(), radial = new THREE.Vector3(), pa = new THREE.Vector3(), pb = new THREE.Vector3();
+    const smooth = (lo, hi, value) => { const t = clamp((value - lo) / (hi - lo), 0, 1); return t * t * (3 - 2 * t); };
     for (let i = 0; i < positions.count; i++) {
-      normal.fromBufferAttribute(positions, i).normalize(); const p = normal.toArray(), h = terrainHeight(p, s.map);
-      normal.multiplyScalar(radius + h); positions.setXYZ(i, normal.x, normal.y, normal.z);
+      radial.fromBufferAttribute(positions, i).normalize(); const p = radial.toArray(), h = terrainHeight(p, s.map);
+      normal.copy(radial).multiplyScalar(radius + h); positions.setXYZ(i, normal.x, normal.y, normal.z);
+      // Derive normals from the continuous height field, including sphere seams and poles.
+      tangent.crossVectors(Math.abs(radial.y) > .9 ? new THREE.Vector3(1, 0, 0) : UP, radial).normalize();
+      bitangent.crossVectors(radial, tangent).normalize();
+      const sample = (axis, sign) => { const v = radial.clone().addScaledVector(axis, sign * .0002).normalize(); return v.multiplyScalar(radius + terrainHeight(v.toArray(), s.map)); };
+      pa.copy(sample(tangent, 1)).sub(sample(tangent, -1)); pb.copy(sample(bitangent, 1)).sub(sample(bitangent, -1));
+      normal.crossVectors(pa, pb).normalize(); normals.setXYZ(i, normal.x, normal.y, normal.z);
+      color.copy(sand).lerp(grass, smooth(SEA_LEVEL - .008, SEA_LEVEL + .035, h));
+      color.lerp(meadow, smooth(.035, .14, h)); color.lerp(stone, smooth(.15, .34, h)); color.lerp(snow, smooth(.46, .68, h));
+      const variation = Math.sin(p[0] * 19 + p[1] * 11) * Math.cos(p[2] * 15 - p[1] * 7) * .012;
+      color.offsetHSL(0, 0, variation); colors.push(color.r, color.g, color.b);
     }
-    for (let i = 0; i < positions.count; i += 3) {
-      normal.set(0, 0, 0); for (let j = 0; j < 3; j++) normal.add(new THREE.Vector3().fromBufferAttribute(positions, i + j)); normal.normalize();
-      const p = normal.toArray(), h = terrainHeight(p, s.map), variation = Math.sin(i * 83.3) * .025;
-      const type=terrainType(p,s.map);color.set(type==='mountain'?(h>.59?0xe2e4d6:h>.27?0x9a9f91:0x858f76):type==='water'?0x9b9973:h>.07?0x91a56f:h>.02?0x7b9b61:0x6f9159); color.offsetHSL(variation * .2, 0, variation);
-      for (let j = 0; j < 3; j++) colors.push(color.r, color.g, color.b);
-    }
-    positions.needsUpdate = true; geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); geo.computeVertexNormals();
-    terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .97, flatShading: true })); terrain.receiveShadow = true; globe.add(terrain);
-    water = new THREE.Mesh(new THREE.IcosahedronGeometry(radius + SEA_LEVEL, 4), new THREE.MeshStandardMaterial({ color: 0x477f86, roughness: .46, metalness: .12, flatShading: true })); globe.add(water);
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .97 })); terrain.receiveShadow = true; globe.add(terrain);
+    water = new THREE.Mesh(new THREE.SphereGeometry(radius + SEA_LEVEL, 192, 128), new THREE.MeshStandardMaterial({ color: 0x477f86, roughness: .38, metalness: .12 })); globe.add(water);
     const parts = new Map(), count = Math.min(2500, Math.round(500 * Math.sqrt(mapScale(s.map))));
     for (let i = 0; i < count; i++) {
       const y = 1 - 2 * (i + .5) / count, r = Math.sqrt(1 - y * y), angle = i * 2.399963;

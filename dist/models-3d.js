@@ -2,18 +2,29 @@ import * as THREE from './vendor/three.module.js';
 
 // Model dimensions are world units. They never depend on viewport, zoom or combat state.
 export const MODEL_SIZE = Object.freeze({ heroHeight: .37, treeHeight: .372, houseHeight: .49 });
+// Rounded primitive keeps original bounds while softening edges and lighting.
+const roundedBox = () => {
+  const geo = new THREE.BoxGeometry(1, 1, 1, 4, 4, 4), p = geo.attributes.position, n = geo.attributes.normal;
+  const v = new THREE.Vector3(), core = new THREE.Vector3(), delta = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i); core.copy(v).clampScalar(-.4, .4);
+    delta.copy(v).sub(core).normalize(); v.copy(core).addScaledVector(delta, .1);
+    p.setXYZ(i, v.x, v.y, v.z); n.setXYZ(i, delta.x, delta.y, delta.z);
+  }
+  return geo;
+};
 const geometry = {
-  box: new THREE.BoxGeometry(1, 1, 1),
-  sphere: new THREE.IcosahedronGeometry(1, 1),
-  rock: new THREE.IcosahedronGeometry(1, 0),
-  cylinder: new THREE.CylinderGeometry(1, 1, 1, 6),
-  cone: new THREE.ConeGeometry(1, 1, 5),
+  box: roundedBox(),
+  sphere: new THREE.SphereGeometry(1, 16, 10),
+  rock: new THREE.SphereGeometry(1, 12, 8),
+  cylinder: new THREE.CylinderGeometry(1, 1, 1, 16),
+  cone: new THREE.ConeGeometry(1, 1, 20),
   roof: new THREE.ConeGeometry(1, 1, 4),
 };
 const materials = new Map();
 const material = (color, emissive = 0x000000) => {
   const key = color + ':' + emissive;
-  if (!materials.has(key)) materials.set(key, new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: .35, roughness: .88, flatShading: true }));
+  if (!materials.has(key)) materials.set(key, new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: .35, roughness: .88, flatShading: false }));
   return materials.get(key);
 };
 const part = (parent, shape, color, position, scale, rotation = [0, 0, 0], emissive) => {
