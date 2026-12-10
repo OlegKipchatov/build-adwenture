@@ -22,6 +22,7 @@ npm test
 npm run test:balance
 npm run test:3d
 npm run test:navigation
+npm run test:landscape
 ```
 
 ## Как играть
@@ -46,6 +47,8 @@ npm run test:navigation
 | `dist/game.js` | Управление, HUD, подсказки и подключение рендера |
 | `dist/renderer-3d.js` | WebGL-сцена, камера, освещение, инстансинг и выбор объектов |
 | `dist/models-3d.js` | Собственные объёмные модели и анимация суставов |
+| `dist/landscape.js` | Непрерывные шумовые поля берегов, хребтов и растительности |
+| `dist/scenery.js` | Воспроизводимые дороги и растительность |
 | `dist/terrain.js` | Общий рельеф, моря, горы и проходимость |
 | `dist/navigation.js` | Навигационная сетка планеты, A* и генерация доступных позиций |
 | `tests/navigation.mjs` | Проверки генерации, обходов и миграции |

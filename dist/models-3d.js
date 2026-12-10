@@ -15,6 +15,9 @@ const roundedBox = () => {
 };
 const geometry = {
   box: roundedBox(),
+  paver: new THREE.BoxGeometry(1, 1, 1),
+  foliage: new THREE.SphereGeometry(1, 10, 7),
+  blade: new THREE.ConeGeometry(1, 1, 6),
   sphere: new THREE.SphereGeometry(1, 16, 10),
   rock: new THREE.SphereGeometry(1, 12, 8),
   cylinder: new THREE.CylinderGeometry(1, 1, 1, 16),

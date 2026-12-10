@@ -4,8 +4,8 @@ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const angle=(a,b)=>Math.acos(Math.max(-1,Math.min(1,dot(a,b))));
 const interpolate=(a,b,t)=>{const d=angle(a,b);if(d<1e-8)return [...b];const sin=Math.sin(d);return normalize(a.map((v,i)=>(v*Math.sin((1-t)*d)+b[i]*Math.sin(t*d))/sin));};
 export const canTraverse=(a,b,map)=>{
-  const steps=Math.max(1,Math.ceil(angle(a,b)/.008));
-  for(let i=0;i<=steps;i++){const p=interpolate(a,b,i/steps);if(!isWalkable(p,map))return false;if(i>0&&i<steps&&(terrainHeight(p,map)<.002||mountainInfluence(p,map)>.016))return false;}
+  const steps=Math.max(1,Math.ceil(angle(a,b)/.002));
+  for(let i=0;i<=steps;i++){const p=interpolate(a,b,i/steps);if(!isWalkable(p,map))return false;if(i>0&&i<steps&&(terrainHeight(p,map)<.004||mountainInfluence(p,map)>.012))return false;}
   return true;
 };
 let mesh=null;

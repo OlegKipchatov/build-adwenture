@@ -1,3 +1,4 @@
+import { generateRoads, generateVegetation } from './scenery.js';
 import { terrainHeight, terrainType, mountainInfluence, isWalkable, SEA_LEVEL, TREE_SCALE } from './terrain.js';
 import { canTraverse, isNavigable } from './navigation.js';
 export { terrainHeight } from './terrain.js';
@@ -78,7 +79,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
 
   const disposeWorld = () => {
     for (const batch of monsters.values()) batch.dispose(); monsters.clear();
-    staticMeshes.forEach(mesh => { globe.remove(mesh); mesh.dispose(); }); staticMeshes.length = 0;
+    staticMeshes.forEach(mesh => { globe.remove(mesh); mesh.dispose?.(); if(mesh.userData.ownedGeometry)mesh.geometry.dispose(); }); staticMeshes.length = 0;
     towns.forEach(town => globe.remove(town.root)); towns.clear();
     if (terrain) { globe.remove(terrain); terrain.geometry.dispose(); terrain.material.dispose(); }
     if (water) { globe.remove(water); water.geometry.dispose(); water.material.dispose(); }
@@ -112,24 +113,53 @@ export const createPlanetRenderer = (canvas, overlay) => {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .97 })); terrain.receiveShadow = true; globe.add(terrain);
     water = new THREE.Mesh(new THREE.SphereGeometry(radius + SEA_LEVEL, 192, 128), new THREE.MeshStandardMaterial({ color: 0x477f86, roughness: .38, metalness: .12 })); globe.add(water);
-    const parts = new Map(), count = Math.min(2500, Math.round(500 * Math.sqrt(mapScale(s.map))));
-    for (let i = 0; i < count; i++) {
-      const y = 1 - 2 * (i + .5) / count, r = Math.sqrt(1 - y * y), angle = i * 2.399963;
-      const p = [Math.cos(angle) * r, y, Math.sin(angle) * r];
-      if (!isWalkable(p,worldKey(s))) continue;
-      if ([...s.targets, ...s.towns].some(t => (t.p[0]*p[0]+t.p[1]*p[1]+t.p[2]*p[2]) > Math.cos(.07 / Math.sqrt(mapScale(s.map))))) continue;
-      const size = (.75 + (Math.sin(i * 33.2) + 1) * .15)*TREE_SCALE;
-      if (i % 7 === 0) {
-        staticPart(p, 'rock', 0x959b7c, [0, .07, 0], [.12 * size, .11 * size, .085 * size], [i, i * .6, 0], parts);
-      } else if (i % 11 === 0) {
-        staticPart(p, 'cylinder', 0xb5b69a, [0, .14, 0], [.055, .28, .055], null, parts);
-        staticPart(p, 'cylinder', 0xb5b69a, [.12, .09, 0], [.045, .18, .045], null, parts);
-      } else {
-        staticPart(p, 'cylinder', 0x796042, [0, .12 * size, 0], [.035 * size, .24 * size, .035 * size], null, parts);
-        staticPart(p, 'cone', i % 3 ? 0x426b4c : 0x567c50, [0, .36 * size, 0], [.17 * size, .47 * size, .17 * size], [0, i, 0], parts);
+    const parts = new Map(), seed=worldKey(s), roadPoints=[];
+    const roads=generateRoads(seed,s.towns[0].p);
+    for(const road of roads){
+      const vertices=[],indices=[],normals=[];
+      const roadWidth=road.kind==='stone'?.065:.048;
+      road.points.forEach((p,i)=>{
+        const next=road.points[Math.min(i+1,road.points.length-1)],previous=road.points[Math.max(0,i-1)];
+        const tangent=new THREE.Vector3(...next).sub(new THREE.Vector3(...previous)).normalize(),side=new THREE.Vector3().crossVectors(new THREE.Vector3(...p),tangent).normalize();
+        for(const sign of [-1,1]){
+          const q=new THREE.Vector3(...p).addScaledVector(side,sign*roadWidth/(2*radius)).normalize();
+          const h=terrainHeight(q.toArray(),seed);vertices.push(...q.clone().multiplyScalar(radius+h+.006).toArray());normals.push(...q.toArray());
+        }
+        if(i){const k=i*2;indices.push(k-2,k-1,k,k-1,k+1,k);}
+        roadPoints.push(p);
+        if(road.kind==='stone'&&i%2===0){
+          const direction=Math.atan2(tangent.x,tangent.z);
+          for(const row of [-1,0,1]){
+            const q=new THREE.Vector3(...p).addScaledVector(side,row*.019/radius).normalize().toArray();
+            if(isWalkable(q,seed))staticPart(q,'paver',(i+row)%3?0x9c9b85:0xb1ad94,[0,.012,0],[.018,.012,.027],[0,direction+(i%3)*.07,0],parts);
+          }
+        }
+      });
+      const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));geometry.setIndex(indices);
+      const mesh=new THREE.Mesh(geometry,modelMaterial(road.kind==='stone'?0x777e70:0x9a845d));mesh.material.side=THREE.DoubleSide;mesh.receiveShadow=true;mesh.userData.ownedGeometry=true;globe.add(mesh);staticMeshes.push(mesh);
+    }
+    const vegetation=generateVegetation(seed,Math.min(12000,Math.round(3200*Math.sqrt(mapScale(s.map)))));
+    for(const [i,item] of vegetation.entries()){
+      const {p,type,broadleaf,rotation}=item,size=item.size*TREE_SCALE;
+      if([...s.targets,...s.towns].some(t=>t.p.reduce((v,x,j)=>v+x*p[j],0)>Math.cos(.065/radius*5)))continue;
+      if(roadPoints.some(q=>q.reduce((v,x,j)=>v+x*p[j],0)>Math.cos(.065/radius)))continue;
+      if(type==='tree'){
+        staticPart(p,'cylinder',0x796042,[0,.12*size,0],[.027*size,.24*size,.027*size],null,parts);
+        if(broadleaf){
+          staticPart(p,'foliage',i%2?0x4f7849:0x658851,[0,.34*size,0],[.17*size,.18*size,.15*size],null,parts);
+          staticPart(p,'foliage',0x6a8d52,[.07*size,.42*size,.015*size],[.12*size,.13*size,.12*size],null,parts);
+        }else{
+          staticPart(p,'cone',i%3?0x37674b:0x507e51,[0,.33*size,0],[.16*size,.4*size,.16*size],[0,rotation,0],parts);
+          staticPart(p,'cone',0x50794c,[0,.46*size,0],[.11*size,.25*size,.11*size],[0,rotation,0],parts);
+        }
+      }else if(type==='bush'){
+        for(let j=0;j<3;j++)staticPart(p,'foliage',j%2?0x789354:0x547b49,[(j-1)*.04*size,.045*size,Math.sin(j)*.025*size],[.055*size,.055*size,.05*size],null,parts);
+      }else{
+        for(let j=0;j<3;j++)staticPart(p,'blade',i%2?0x91a56a:0x71915b,[(j-1)*.025,.025*size,Math.sin(j)*.018],[.012*size,.07*size,.012*size],[.15,rotation,j*.15],parts);
+        if(type==='flowers')for(let j=0;j<3;j++)staticPart(p,'foliage',i%2?0xe4c782:0xb4a3c4,[(j-1)*.025,.065*size,0],[.014,.012,.014],null,parts);
       }
     }
-    for (const entry of parts.values()) addStaticBatch(entry.shape, entry.color, entry.matrices, true);
+    for (const entry of parts.values()) addStaticBatch(entry.shape, entry.color, entry.matrices, !['paver','blade'].includes(entry.shape));
     for (let skin = 0; skin < 6; skin++) {
       const entities = s.targets.filter(t => (t.skin || 0) === skin), batch = createRigBatch(createMonsterRig(skin), entities.length, globe);
       batch.entities = entities; batch.zeroed = new Set(); monsters.set(skin, batch);

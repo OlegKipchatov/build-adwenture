@@ -45,3 +45,9 @@ Each existing blocked mountain region now contains an asymmetric five-peak ridge
 ## Random worlds and global distribution
 
 Save version 9 stores `worldSeed` independently of world difficulty. New runs, prestige and next worlds generate a fresh seed; load keeps it. Seeded sea basins and mountain locations leave broad land corridors around the globe. Enemy spawning is stratified across all eight spherical octants (22–23 targets each in world one), with rejection against terrain and the connected navigation graph. All systems use the saved seed for terrain. Migration redistributes existing targets while preserving IDs, completion, carried gold and progression, relocates bases and clears cached routes. Navigation tests cover global distribution and full reachability for multiple seeds.
+
+## Landscape revision 10
+
+Continuous trilinear noise on sphere coordinates deforms elongated, meandering sea basins and mountain chains. Ridge height varies along a chain; higher frequency noise adds erosion detail. The same fields drive render elevation, exclusion zones, navigation and vegetation density. Save migration 10 preserves economy and completion while relocating entities to the new terrain. Navigation arc checks use 0.002 radians and additional clearance near irregular shores.
+
+Seeded decoration adds mixed conifers and broadleaf trees, shrubs, grass and flowers. A deterministic road network follows traversable arcs and rounds bends only when both connecting segments are safe. Dirt ribbons and stone beds conform to terrain; stone roads also have instanced paving blocks. Road-adjacent vegetation is suppressed. Individual road geometries are disposed when the world changes. Equal outer header grid columns keep the treasury at the same viewport center as the title and progress.

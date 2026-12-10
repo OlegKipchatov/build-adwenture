@@ -1,3 +1,4 @@
+import { landscapeFields } from './landscape.js';
 // Shared deterministic terrain rules for rendering, spawning, placement and routing.
 export const SEA_LEVEL = -.02;
 export const TREE_SCALE = .6;
@@ -16,6 +17,7 @@ const world = seed => {
 };
 const centers = map => map>=1000?world(map).mountains:mountainSeeds;
 export const mountainInfluence = (p, map) => {
+  if(map>=1000)return landscapeFields(p,map).mountains;
   const angle=map>=1000?0:(map-1)*.43,c=Math.cos(angle),s=Math.sin(angle);let peak=0;
   for(const seed of centers(map)){const x=seed[0]*c+seed[2]*s,z=-seed[0]*s+seed[2]*c;
     const dot=p[0]*x+p[1]*seed[1]+p[2]*z;
@@ -48,6 +50,7 @@ const mountainRelief = (p, map) => {
   return result;
 };
 export const terrainHeight = (p, map) => {
+  if(map>=1000)return landscapeFields(p,map).height;
   const low=.025+.13*(Math.sin(p[0]*6+map)*.46+Math.cos(p[1]*8-p[2]*4)*.33+Math.sin(p[2]*9+p[0]*5)*.21);
   if(map<1000)return low+mountainRelief(p,map);
   const config=world(map);let basin=0;

@@ -2,3 +2,8 @@
 
 #sceneOverlays{position:absolute;inset:0;pointer-events:none;overflow:hidden}.battlebar-3d{position:absolute;top:0;left:0;width:30px;height:4px;padding:1px;background:#142b25cc;border-radius:4px;margin-left:-15px;box-shadow:0 1px 5px #0005}.battlebar-3d i{display:block;height:2px;background:#e1d296;border-radius:2px}.floating-3d{position:absolute;top:0;left:0;margin-left:-12px;font-size:12px;font-weight:700;color:#e5e9d1;text-shadow:0 2px 3px #10231e;will-change:transform,opacity}.floating-3d.critical{font-size:15px;color:#ffe29b}#renderError{position:absolute;top:42%;left:50%;transform:translateX(-50%);width:min(360px,85vw);padding:20px;border:1px solid #aa9567;border-radius:14px;background:#152b30;color:#ead6a9;line-height:1.6;text-align:center;z-index:4}
 .worldtitle h2,.worldtitle .eyebrow{text-shadow:0 2px 9px #06141caa}.summary{padding:9px 12px;border-radius:12px;background:#0a1c223d;backdrop-filter:blur(8px)}.summary p{color:#a2b9a7}
+
+/* Equal outer columns keep the treasury aligned with the world title. */
+.hud{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}.hud .brand{justify-self:start;min-width:0}.hud .wallet{justify-self:center}.hud #help{justify-self:end}.wallet b{max-width:7ch;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:480px){.hud{left:16px;right:16px}.brand h1{font-size:23px}.brand h1 span{display:none}.wallet{padding-left:9px;padding-right:3px}.wallet b{font-size:15px;margin-left:5px;margin-right:5px;max-width:5ch}.wallet>button{margin-left:3px;padding-left:7px;padding-right:6px}.gold{font-size:17px}}
+@media(max-width:360px){.brand h1{font-size:20px}.wallet b{font-size:14px;max-width:4ch}.wallet{padding-left:7px}.round{width:36px;height:36px;min-height:36px}}
