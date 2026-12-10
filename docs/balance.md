@@ -1,0 +1,42 @@
+# Economy revision 5
+
+## Combat
+
+All four training tracks apply to all existing and future groups. Levels begin at 1.
+- Damage is rolled uniformly as an integer in [L, 2L + 3], multiplied by the established milestone bonus (2× at 25, 50, 100, 200, 300, 400 and 500).
+- At level 1, damage is 1–5, interval is 2.00 seconds, critical chance is 0%.
+- Each attack upgrade subtracts 0.02 seconds from the interval; minimum 0.10 seconds at level 96.
+- Each critical upgrade adds 2 percentage points; maximum 100% at level 51. A critical hit doubles the rolled damage.
+- The first attack occurs after a full attack interval, not immediately on arrival.
+- Movement gains 2% of its base per level, capped at 10×.
+- First-world monster HP is 6. Cave-floor HP is 24 × 1.6 ^ cleared floors. HP multiplies by 4 per world.
+
+## Prices and income
+
+Training prices: ceil(base × 1.07 ^ purchased levels × (1 − discount)), at least 1 coin. Bases: damage 5, attack 8, critical 10, movement 5. Hire and settlement prices start at 15 and 25, scaling by 1.07 per existing purchase. Prices round up to whole coins, so small discounts sometimes become visible only on higher prices.
+
+This retains the AdVenture Capitalist geometric-price/linear-output/milestone model described by Anthony Pecorella: https://www.sirpinski.com/the-math-of-idle-games-part-i/. Combat ranges, base prices, caps and world rewards are adaptations for this game.
+
+New runs start at zero gold with one free group. Base first-world rewards: one coin per monster camp, five times the one-based cave-floor number for a cave floor. World income multiplies by 10 per world; the gold legacy perk adds 20% per level. Fractional bonus coins are retained. Entering a new world grants no free coins.
+
+## Prestige
+
+First world: one crown per completed whole percentage point. At full completion, add 50 bonus crowns; total 150. Second world: 10 crowns per percentage point plus 500 completion crowns, total 1500 for that world. Previous-world rewards remain credited until prestige, so finishing the second world gives 1650 crowns in total. Later-world crown rates multiply by 10 per world.
+
+Perk prices: ceil(base × 1.6 ^ purchased levels). Base crown costs:
+- Starting damage level: 10, +1 starting damage level per purchase.
+- Starting groups: 25, +1 starting group per purchase.
+- Gold: 15, +20% base rewards per purchase.
+- Training discount: 20, first purchase 10%, then +1 percentage point per purchase, maximum 80% (71 purchased levels).
+
+Gold and discount perks affect the current run immediately. Starting-level and starting-group perks apply on the next prestige. Prestige resets gold, maps, settlements, groups and training, preserving crown balance and purchased perks.
+
+## World sizes
+
+World 1: 60 caves, 180 monster camps. World 2: 600 caves, 1800 camps. Each subsequent world doubles the number of targets. World travel distance grows with the square root of the size factor. Caves gain floors with world number. Larger worlds allow a higher gesture zoom limit and draw smaller icons at overview scale.
+
+## Migration and validation
+
+Versions 2–4 migrate to 5 while preserving balances, purchased levels, crown perks, settlements, cleared nodes and active target reservations. Active enemy HP is rescaled to retain the same damage fraction. Missing legacy discount levels default to zero. Missing targets are added when the new world size is larger. Completed former worlds remain credited by world index.
+
+Run: node tests/simulation.mjs; node tests/balance.mjs. The second test is a purchasing-policy pacing probe, not a prediction of human behavior. Its deterministic first-world run took about 26 minutes with the revision-5 values.

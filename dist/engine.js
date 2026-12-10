@@ -1,0 +1,35 @@
+export const unit=p=>{const n=Math.hypot(...p);return p.map(v=>v/n);};
+export const point=(lat,lon)=>[Math.cos(lat)*Math.sin(lon),Math.sin(lat),Math.cos(lat)*Math.cos(lon)];
+export const distance=(a,b)=>Math.acos(Math.max(-1,Math.min(1,a.reduce((v,n,i)=>v+n*b[i],0))));
+export const mix=(a,b,t)=>{const d=distance(a,b);if(d<.001)return [...b];return unit(a.map((v,i)=>(v*Math.sin((1-t)*d)+b[i]*Math.sin(t*d))/Math.sin(d)));};
+// AdVenture Capitalist model: geometric prices, linear production, milestone multipliers.
+export const COST_GROWTH=1.07;
+export const milestoneMultiplier=level=>Math.pow(2,[25,50,100,200,300,400,500].filter(n=>level>=n).length);
+export const discount=s=>Math.min(.8,s.perks.discount?(.1+(s.perks.discount-1)*.01):0);
+export const upgradeCost=(s,key)=>Math.max(1,Math.ceil(({damage:5,attack:8,crit:10,move:5}[key])*Math.pow(COST_GROWTH,s.training[key]-1)*(1-discount(s))-1e-8));
+export const upgradeCap={damage:10000,attack:96,crit:51,move:451};
+export const stats=s=>{const level=s.training.damage,multiplier=milestoneMultiplier(level),minDamage=level*multiplier,maxDamage=(2*level+3)*multiplier;return{minDamage,maxDamage,damage:(minDamage+maxDamage)/2,attack:1/Math.max(.1,2-(s.training.attack-1)*.02),interval:Math.max(.1,2-(s.training.attack-1)*.02),crit:Math.min(1,(s.training.crit-1)*.02),move:.18*Math.min(10,1+(s.training.move-1)*.02)};};
+export const mapScale=map=>map===1?1:10*Math.pow(2,map-2);
+export const worldProfit=map=>Math.pow(10,map-1);
+export const health=(s,t)=>(t.kind==='cave'?24*Math.pow(1.6,t.done):6)*Math.pow(4,s.map-1);
+export const duration=(s,g,t)=>{const a=stats(s);return health(s,t)/(a.damage*a.attack*(1+a.crit));};
+export const perkCap={level:10000,groups:100,gold:10000,discount:71};
+export const perkCost=(s,key)=>Math.ceil(({level:10,groups:25,gold:15,discount:20}[key])*Math.pow(1.6,s.perks[key]||0));
+export const hireCost=s=>Math.ceil(15*Math.pow(COST_GROWTH,s.groups.length-1));
+export const townCost=s=>Math.ceil(25*Math.pow(COST_GROWTH,s.towns.length-1));
+export const worldProgress=s=>{const total=s.targets.reduce((n,t)=>n+t.floors,0);return total?s.targets.reduce((n,t)=>n+Math.min(t.done,t.floors),0)/total:0;};
+export const crowns=s=>{const progress=worldProgress(s),factor=worldProfit(s.map),previous=s.map>1?150*(factor-1)/9:0;return Math.floor(previous+Math.floor(progress*100+1e-8)*factor+(progress>=1?50*factor:0)+1e-8);};
+export const caveCount=map=>60*mapScale(map);
+export const monsterCount=map=>180*mapScale(map);
+const newTarget=(s,kind,i)=>{const count=kind==='cave'?caveCount(s.map):monsterCount(s.map);const lat=Math.asin(1-2*(i+.5)/count)*.93;const lon=i*2.399963+(kind==='cave'?.7:1.55);return{id:(kind==='cave'?'c':'m')+i,kind,p:point(lat,lon),floors:kind==='cave'?s.map+((i+s.map)%3===0?1:0):1,skin:(i+s.map-1)%6,done:0,reserved:null};};
+export const expandMap=s=>{const ids=new Set(s.targets.map(t=>t.id));for(const kind of ['cave','monster'])for(let i=0;i<(kind==='cave'?caveCount(s.map):monsterCount(s.map));i++){const id=(kind==='cave'?'c':'m')+i;if(!ids.has(id))s.targets.push(newTarget(s,kind,i));}s.targets.forEach((t,i)=>{if(t.kind==='monster'&&!Number.isInteger(t.skin))t.skin=(Number(t.id.slice(1))+s.map-1)%6;});};
+export const migrate=old=>{if(!old||![2,3,4,5].includes(old.version))return fresh();old.perks={level:0,groups:0,gold:0,discount:0,...old.perks};if(!old.training){const level=Math.max(1+old.perks.level,...old.groups.map(g=>g.level||1));old.training={damage:level,attack:1,crit:1,move:1};}if(old.version<5){expandMap(old);for(const g of old.groups){if(g.state==='clear'){const t=old.targets.find(t=>t.id===g.target),ratio=Number.isFinite(g.hp)&&g.maxHp>0?g.hp/g.maxHp:Math.max(.01,g.remaining/g.total);g.maxHp=health(old,t);g.hp=g.maxHp*ratio;g.total=duration(old,g,t);g.remaining=g.total*ratio;g.cooldown=1/stats(old).attack;}}}old.version=5;for(const g of old.groups)delete g.level;return old;};
+
+export const reward=(s,t)=>Math.round((t.kind==='cave'?5*(t.done+1):1)*worldProfit(s.map)*(1+s.perks.gold*.2)*100)/100;
+const nearest=(p,list)=>{let best=null,score=-Infinity;for(const t of list){const dot=p[0]*t.p[0]+p[1]*t.p[1]+p[2]*t.p[2];if(dot>score){best=t;score=dot;}}return best;};
+export const addGroup=s=>{const id=s.nextId++;s.groups.push({id,p:[...s.towns[0].p],state:'idle',target:null,remaining:0,carried:0});};
+export const makeMap=s=>{s.towns=[{id:'home',p:point(.12,0)}];s.targets=[];expandMap(s);s.groups.forEach(g=>Object.assign(g,{p:[...s.towns[0].p],state:'idle',target:null,carried:0,remaining:0}));};
+export const fresh=(perks={level:0,groups:0,gold:0,discount:0},bank=0)=>{const s={version:5,training:{damage:1+perks.level,attack:1,crit:1,move:1},map:1,gold:0,bank,perks:{level:0,groups:0,gold:0,discount:0,...perks},earned:0,cleared:0,nextId:1,groups:[],towns:[],targets:[]};makeMap(s);for(let i=0;i<1+perks.groups;i++)addGroup(s);return s;};
+export const nextMap=s=>{s.map++;makeMap(s);};
+export const complete=s=>s.targets.every(t=>t.done>=t.floors)&&s.groups.every(g=>g.state==='idle'&&g.carried===0);
+export const tick=(s,dt,emit=()=>{},random=Math.random)=>{for(const g of s.groups){if(g.state==='idle'){const t=nearest(g.p,s.targets.filter(t=>t.done<t.floors&&!t.reserved));if(t){t.reserved=g.id;g.target=t.id;g.state='out';}continue;}const t=s.targets.find(t=>t.id===g.target);if(g.state==='out'||g.state==='return'){const dest=g.state==='return'?nearest(g.p,s.towns):t;if(!dest){g.state='idle';continue;}const d=distance(g.p,dest.p),step=dt*stats(s).move/Math.sqrt(mapScale(s.map));if(d<=step+.001){g.p=[...dest.p];if(g.state==='return'){s.gold+=g.carried;s.earned+=g.carried;emit('deposit',g.carried);g.carried=0;g.state='idle';g.target=null;}else{g.state='clear';g.maxHp=health(s,t);g.hp=g.maxHp;g.cooldown=1/stats(s).attack;g.total=duration(s,g,t);g.remaining=g.total;}}else g.p=mix(g.p,dest.p,step/d);continue;}if(g.state==='clear'){const a=stats(s);g.cooldown-=dt;let swings=0;while(g.cooldown<=0&&g.hp>0&&swings++<1000){const critical=random()<a.crit;const roll=Math.min(1-Number.EPSILON,Math.max(0,random()));const damage=(a.minDamage+Math.floor(roll*(a.maxDamage-a.minDamage+1)))*(critical?2:1);g.hp=Math.max(0,g.hp-damage);g.cooldown+=1/a.attack;emit('hit',{p:[...g.p],damage,critical});}g.total=g.maxHp/(a.damage*a.attack*(1+a.crit));g.remaining=g.total*g.hp/g.maxHp;if(g.hp<=0){const value=reward(s,t);t.done++;t.reserved=null;s.cleared++;emit('clear',t);if(t.kind==='cave'){g.carried=value;g.state='return';}else{s.gold+=value;s.earned+=value;emit('deposit',value);g.state='idle';g.target=null;}}}}};
