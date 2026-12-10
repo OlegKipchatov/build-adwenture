@@ -15,7 +15,8 @@
     "predev": "npm run prepare:vendor",
     "build": "npm run prepare:vendor",
     "test:3d": "node tests/renderer-3d.mjs",
-    "pretest:3d": "npm run prepare:vendor"
+    "pretest:3d": "npm run prepare:vendor",
+    "test:navigation": "node tests/navigation.mjs"
   },
   "dependencies": {
     "three": "0.187.0"

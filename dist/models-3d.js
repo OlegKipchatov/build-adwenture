@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 
 // Model dimensions are world units. They never depend on viewport, zoom or combat state.
-export const MODEL_SIZE = Object.freeze({ heroHeight: .37, treeHeight: .62, houseHeight: .49 });
+export const MODEL_SIZE = Object.freeze({ heroHeight: .37, treeHeight: .372, houseHeight: .49 });
 const geometry = {
   box: new THREE.BoxGeometry(1, 1, 1),
   sphere: new THREE.IcosahedronGeometry(1, 1),

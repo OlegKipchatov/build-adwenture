@@ -1,10 +1,13 @@
+import { terrainHeight, terrainType, isWalkable, SEA_LEVEL, TREE_SCALE } from './terrain.js';
+import { canTraverse, isNavigable } from './navigation.js';
+export { terrainHeight } from './terrain.js';
 import * as THREE from './vendor/three.module.js';
 import { attackPose, mapScale, unit } from './engine.js';
 import { createHeroRig, animateHero, createMonsterRig, animateMonster, createRigBatch, createTownModel, sharedGeometry, modelMaterial } from './models-3d.js';
 
 const UP = new THREE.Vector3(0, 1, 0), WHITE = new THREE.Color(1, 1, 1);
 const BASE_RADIUS = 5;
-export const terrainHeight = (p, map) => .025 + .13 * (Math.sin(p[0] * 6 + map) * .46 + Math.cos(p[1] * 8 - p[2] * 4) * .33 + Math.sin(p[2] * 9 + p[0] * 5) * .21);
+
 const point = p => new THREE.Vector3(...p);
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
@@ -39,7 +42,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
 
   const attachmentMatrix = (p, altitude = 0, direction = null, scale = 1) => {
     normal.set(...p).normalize();
-    const h = Math.max(-.012, terrainHeight(p, state.map));
+    const h = terrainHeight(p, state.map);
     temp.position.copy(normal).multiplyScalar(radius + h + altitude);
     temp.quaternion.setFromUnitVectors(UP, normal);
     if (direction) {
@@ -55,7 +58,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
   };
   const project = (p, altitude = 0) => {
     normal.set(...p).normalize();
-    worldPosition.copy(normal).multiplyScalar(radius + Math.max(-.012, terrainHeight(p, state.map)) + altitude);
+    worldPosition.copy(normal).multiplyScalar(radius + terrainHeight(p, state.map) + altitude);
     worldPosition.applyQuaternion(globe.quaternion).project(camera);
     const x=(worldPosition.x+1)*width/2,y=(1-worldPosition.y)*height/2,inFrame=Math.abs(worldPosition.x)<1.1&&Math.abs(worldPosition.y)<1.1;return{x,y,visible:inFrame&&front(p)};
   };
@@ -83,8 +86,8 @@ export const createPlanetRenderer = (canvas, overlay) => {
     texts.forEach(t => t.el.remove()); texts.length = 0;
   };
   const buildWorld = s => {
-    disposeWorld(); state = s; targetsRef = s.targets; radius = BASE_RADIUS * Math.sqrt(mapScale(s.map));
-    const geo = new THREE.IcosahedronGeometry(radius, 4), positions = geo.attributes.position, colors = [];
+    disposeWorld(); state=s; targetsRef=s.targets; radius=BASE_RADIUS*Math.sqrt(mapScale(s.map));const home=s.towns[0].p;yaw=-Math.atan2(home[0],home[2]);pitch=Math.asin(home[1]);zoom=1;
+    const geo = new THREE.IcosahedronGeometry(radius, 5), positions = geo.attributes.position, colors = [];
     const color = new THREE.Color();
     for (let i = 0; i < positions.count; i++) {
       normal.fromBufferAttribute(positions, i).normalize(); const p = normal.toArray(), h = terrainHeight(p, s.map);
@@ -93,19 +96,19 @@ export const createPlanetRenderer = (canvas, overlay) => {
     for (let i = 0; i < positions.count; i += 3) {
       normal.set(0, 0, 0); for (let j = 0; j < 3; j++) normal.add(new THREE.Vector3().fromBufferAttribute(positions, i + j)); normal.normalize();
       const p = normal.toArray(), h = terrainHeight(p, s.map), variation = Math.sin(i * 83.3) * .025;
-      color.set(h < -.02 ? 0x9b9973 : h > .07 ? 0x91a56f : h > .02 ? 0x7b9b61 : 0x6f9159); color.offsetHSL(variation * .2, 0, variation);
+      const type=terrainType(p,s.map);color.set(type==='mountain'?(h>.59?0xe2e4d6:h>.27?0x9a9f91:0x858f76):type==='water'?0x9b9973:h>.07?0x91a56f:h>.02?0x7b9b61:0x6f9159); color.offsetHSL(variation * .2, 0, variation);
       for (let j = 0; j < 3; j++) colors.push(color.r, color.g, color.b);
     }
     positions.needsUpdate = true; geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); geo.computeVertexNormals();
     terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .97, flatShading: true })); terrain.receiveShadow = true; globe.add(terrain);
-    water = new THREE.Mesh(new THREE.IcosahedronGeometry(radius - .02, 4), new THREE.MeshStandardMaterial({ color: 0x477f86, roughness: .46, metalness: .12, flatShading: true })); globe.add(water);
+    water = new THREE.Mesh(new THREE.IcosahedronGeometry(radius + SEA_LEVEL, 4), new THREE.MeshStandardMaterial({ color: 0x477f86, roughness: .46, metalness: .12, flatShading: true })); globe.add(water);
     const parts = new Map(), count = Math.min(2500, Math.round(500 * Math.sqrt(mapScale(s.map))));
     for (let i = 0; i < count; i++) {
       const y = 1 - 2 * (i + .5) / count, r = Math.sqrt(1 - y * y), angle = i * 2.399963;
       const p = [Math.cos(angle) * r, y, Math.sin(angle) * r];
-      if (terrainHeight(p, s.map) < .005) continue;
+      if (!isWalkable(p,s.map)) continue;
       if ([...s.targets, ...s.towns].some(t => (t.p[0]*p[0]+t.p[1]*p[1]+t.p[2]*p[2]) > Math.cos(.07 / Math.sqrt(mapScale(s.map))))) continue;
-      const size = .75 + (Math.sin(i * 33.2) + 1) * .15;
+      const size = (.75 + (Math.sin(i * 33.2) + 1) * .15)*TREE_SCALE;
       if (i % 7 === 0) {
         staticPart(p, 'rock', 0x959b7c, [0, .07, 0], [.12 * size, .11 * size, .085 * size], [i, i * .6, 0], parts);
       } else if (i % 11 === 0) {
@@ -116,10 +119,6 @@ export const createPlanetRenderer = (canvas, overlay) => {
         staticPart(p, 'cone', i % 3 ? 0x426b4c : 0x567c50, [0, .36 * size, 0], [.17 * size, .47 * size, .17 * size], [0, i, 0], parts);
       }
     }
-    // Small islands under actors placed in a sea basin; still actual geometry.
-    s.targets.forEach(t => {
-      if (terrainHeight(t.p, s.map) < -.012) staticPart(t.p, 'cylinder', 0x9ba06d, [0, -.024, 0], [.16, .055, .15], null, parts);
-    });
     for (const entry of parts.values()) addStaticBatch(entry.shape, entry.color, entry.matrices, true);
     for (let skin = 0; skin < 6; skin++) {
       const entities = s.targets.filter(t => (t.skin || 0) === skin), batch = createRigBatch(createMonsterRig(skin), entities.length, globe);
@@ -174,7 +173,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
       const pose = attackPose(s, group); animateHero(heroBatch.rig, group, pose, time);
       let p = group.p;
       const combat = group.state === 'clear' ? 1 : group.recovery > 0 ? group.recovery / group.recoveryDuration : 0;
-      if (combat && group.heading) p = unit(group.p.map((v, j) => v - group.heading[j] * .24 / radius * combat));
+      if(combat&&group.heading){const offset=unit(group.p.map((v,j)=>v-group.heading[j]*.24/radius*combat));if(isWalkable(offset,s.map)&&canTraverse(group.p,offset,s.map))p=offset;}
       heroBatch.set(i, attachmentMatrix(p, 0, group.heading));
     }); heroBatch.flush();
     for (const town of towns.values()) town.flag.rotation.y = Math.sin(time * 3) * .08;
@@ -225,7 +224,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
   };
   return {
     draw, event, pick, surfacePoint,
-    isLand: p => state && terrainHeight(p, state.map) >= -.02,
+    isLand: p => state && isNavigable(p,state.map),
     rotate: (dx, dy) => { const sensitivity = Math.max(50, fitRadius * Math.sqrt(zoom)); yaw += dx / sensitivity; pitch = clamp(pitch + dy / sensitivity, -1.35, 1.35); },
     zoomBy: factor => { zoom = clamp(zoom * factor, .7, 14 * Math.sqrt(state ? mapScale(state.map) : 1)); },
     resetView: () => { yaw = 0; pitch = .18; zoom = 1; },
