@@ -117,7 +117,7 @@ export const createPlanetRenderer = (canvas, overlay) => {
     const roads=generateRoads(seed,s.towns[0].p);
     for(const road of roads){
       const vertices=[],indices=[],normals=[];
-      const roadWidth=road.kind==='stone'?.065:.048;
+      const roadWidth=road.kind==='stone'?.065:.048;let pavedDistance=.035;
       road.points.forEach((p,i)=>{
         const next=road.points[Math.min(i+1,road.points.length-1)],previous=road.points[Math.max(0,i-1)];
         const tangent=new THREE.Vector3(...next).sub(new THREE.Vector3(...previous)).normalize(),side=new THREE.Vector3().crossVectors(new THREE.Vector3(...p),tangent).normalize();
@@ -127,7 +127,8 @@ export const createPlanetRenderer = (canvas, overlay) => {
         }
         if(i){const k=i*2;indices.push(k-2,k-1,k,k-1,k+1,k);}
         roadPoints.push(p);
-        if(road.kind==='stone'&&i%2===0){
+        if(i)pavedDistance+=Math.acos(Math.max(-1,Math.min(1,p.reduce((v,x,j)=>v+x*road.points[i-1][j],0))))*radius;
+        if(road.kind==='stone'&&pavedDistance>=.035){pavedDistance%=.035;
           const direction=Math.atan2(tangent.x,tangent.z);
           for(const row of [-1,0,1]){
             const q=new THREE.Vector3(...p).addScaledVector(side,row*.019/radius).normalize().toArray();
