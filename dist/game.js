@@ -33,7 +33,7 @@ const render=()=>{$('#gold').textContent=fmt(s.gold);$('#crowns').textContent=fm
 if(!$('#training').children.length)$('#training').innerHTML=Object.entries(upgradeInfo).map(([key,info])=>`<button class="upgradeIcon" data-train="${key}" aria-label="${info.title}"><span class="dockicon">${info.icon}</span><small data-level="${key}" class="levelbadge"></small><span data-cost="${key}" class="dockcost"></span></button>`).join('');
 for(const [key,info] of Object.entries(upgradeInfo)){const max=s.training[key]>=upgradeCap[key],cost=upgradeCost(s,key),b=$(`[data-train="${key}"]`);$(`[data-level="${key}"]`).textContent=s.training[key];$(`[data-cost="${key}"]`).textContent=max?'MAX':'◆ '+fmt(cost);b.setAttribute('aria-disabled',String(s.gold<cost||max));b.setAttribute('aria-label',`${info.title}, уровень ${s.training[key]}, ${max?'максимум':fmt(cost)+' монет'}`);}
 $('#hirePrice').textContent='◆ '+fmt(hireCost(s));$('#hire').setAttribute('aria-disabled',String(s.gold<hireCost(s)));$('#hireLevel').textContent=s.groups.length;$('#townPrice').textContent='◆ '+fmt(townCost(s));$('#settle').setAttribute('aria-disabled',String(!placing&&s.gold<townCost(s)));$('#townLevel').textContent=s.towns.length;$('#settle').classList.toggle('is-placing',placing);$('#maphint').textContent=placing?'Коснись свободной земли · значок дома отменит строительство':'Проведи пальцем, чтобы вращать планету';if(selected)showSelection(selected);if(tooltipButton)showUpgradeTooltip(tooltipButton);};
-$('#training').onclick=e=>{const b=e.target.closest('[data-train]');if(!b)return;const key=b.dataset.train,cost=upgradeCost(s,key);if(s.gold<cost||s.training[key]>=upgradeCap[key])return;s.gold-=cost;s.training[key]++;toast('Улучшение действует на все группы');save();render();};
+$('#training').onclick=e=>{const b=e.target.closest('[data-train]');if(!b)return;const key=b.dataset.train,cost=upgradeCost(s,key);if(s.gold<cost||s.training[key]>=upgradeCap[key])return;s.gold-=cost;const previousInterval=stats(s).interval;s.training[key]++;if(key==='attack'){const ratio=stats(s).interval/previousInterval;for(const g of s.groups)if(g.state==='clear')g.cooldown*=ratio;}toast('Улучшение действует на все группы');save();render();};
 const setZoom=value=>{zoom=Math.min(3.6*Math.sqrt(mapScale(s.map)),Math.max(.7,value));};
 canvas.addEventListener('wheel',e=>{e.preventDefault();setZoom(zoom*Math.exp(-e.deltaY*.001));},{passive:false});
 $('#hire').onclick=()=>{const cost=hireCost(s);if(s.gold<cost)return;s.gold-=cost;addGroup(s);toast('Новая группа готова к походу');save();render();};
@@ -64,7 +64,7 @@ const drawGroup=(x,y,k,g)=>{
     const leader=i===1,dx=(i-1)*8,dy=leader?-5:2,stride=moving?Math.sin(phase+i*1.7):0,bob=moving?Math.abs(Math.cos(phase+i*1.7))*1.6:Math.sin(time*2+i)*.3;
     const strength=leader?1:.7;
     let angle=.45,lean=0,lunge=0;
-    if(pose.phase==='windup'){angle=.45-1.6*pose.progress;lean=-.15*pose.progress;}
+    if(pose.phase==='windup'){const start=pose.first ? .45 : 1.55;angle=start+(-1.15-start)*pose.progress;lean=(pose.first?0:.2)*(1-pose.progress)-.15*pose.progress;lunge=pose.first?0:4*(1-pose.progress);}
     if(pose.phase==='swing'){const eased=pose.progress*pose.progress;angle=-1.15+2.7*eased;lean=.2*eased;lunge=4*eased;}
     if(pose.phase==='recovery'){angle=1.55+.45*Math.sin(pose.progress*Math.PI)-1.1*pose.progress;lean=.2*(1-pose.progress);lunge=4*(1-pose.progress);}
     if(moving)angle=.4+stride*.3;

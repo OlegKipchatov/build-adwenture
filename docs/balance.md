@@ -7,7 +7,7 @@ All four training tracks apply to all existing and future groups. Levels begin a
 - At level 1, damage is 1–5, interval is 2.00 seconds, critical chance is 0%.
 - Each attack upgrade subtracts 0.02 seconds from the interval; minimum 0.10 seconds at level 96.
 - Each critical upgrade adds 2 percentage points; maximum 100% at level 51. A critical hit doubles the rolled damage.
-- Every attack has an explicit wind-up, forward sword swing, contact and recovery. The first contact occurs after a full attack interval, not immediately on arrival. Health is deducted at contact; the wind-up and pre-contact swing deal no damage. Wind-up/swing/recovery durations scale down for faster attack intervals.
+- Every attack interval is fully occupied by animation: 70% wind-up and 30% forward swing. There is no idle gap after arrival or between attacks. Recovery is used only for the final killing blow. The first contact occurs after a full attack interval, not immediately on arrival. Health is deducted at contact; the wind-up and pre-contact swing deal no damage. Wind-up/swing/recovery durations scale down for faster attack intervals.
 - Movement gains 2% of its base per level, capped at 10×.
 - Every monster skin in a given world has identical maximum HP: 6 × 4 ^ (world − 1). Random damage and critical hits may produce different hit counts. Caves and cave-floor difficulty are removed.
 

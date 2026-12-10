@@ -51,13 +51,15 @@ export const makeMap=s=>{s.towns=[{id:'home',p:point(.12,0)}];s.targets=[];expan
 export const fresh=(perks={level:0,groups:0,gold:0,discount:0},bank=0)=>{const s={version:7,training:{damage:1+perks.level,attack:1,crit:1,move:1},map:1,gold:0,bank,perks:{level:0,groups:0,gold:0,discount:0,...perks},earned:0,cleared:0,nextId:1,groups:[],towns:[],targets:[]};makeMap(s);for(let i=0;i<1+perks.groups;i++)addGroup(s);return s;};
 export const nextMap=s=>{s.map++;makeMap(s);};
 export const complete=s=>s.targets.every(t=>t.done>=t.floors)&&s.groups.every(g=>g.state==='idle'&&g.carried===0);
-export const attackTiming=s=>{const interval=stats(s).interval;return{windup:Math.min(.55,interval*.32),swing:Math.min(.22,interval*.15),recovery:Math.min(.3,interval*.2)};};
+export const attackTiming=s=>{const interval=stats(s).interval;return{windup:interval*.7,swing:interval*.3,recovery:Math.min(.18,interval*.15)};};
 export const attackPose=(s,g)=>{
   const timing=attackTiming(s);
+  if(g.state==='clear'){
+    const cooldown=Math.max(0,Math.min(stats(s).interval,g.cooldown));
+    if(cooldown<=timing.swing)return{phase:'swing',progress:Math.max(0,Math.min(1,1-cooldown/timing.swing)),first:!(g.strikes>0)};
+    return{phase:'windup',progress:Math.max(0,Math.min(1,1-(cooldown-timing.swing)/timing.windup)),first:!(g.strikes>0)};
+  }
   if(g.recovery>0)return{phase:'recovery',progress:Math.max(0,Math.min(1,1-g.recovery/g.recoveryDuration))};
-  if(g.state!=='clear')return{phase:'ready',progress:0};
-  if(g.cooldown<=timing.swing)return{phase:'swing',progress:Math.max(0,Math.min(1,1-g.cooldown/timing.swing))};
-  if(g.cooldown<=timing.swing+timing.windup)return{phase:'windup',progress:Math.max(0,Math.min(1,1-(g.cooldown-timing.swing)/timing.windup))};
   return{phase:'ready',progress:0};
 };
 export const tick=(s,dt,emit=()=>{},random=Math.random)=>{
@@ -84,7 +86,7 @@ export const tick=(s,dt,emit=()=>{},random=Math.random)=>{
           if(value>0){s.gold+=value;s.earned+=value;emit('deposit',{value,p:[...dest.p],groupId:g.id,baseId:dest.id});}
           g.carried=0;g.baseId=dest.id;g.state='idle';g.target=null;
         }else{
-          g.state='clear';g.maxHp=health(s);g.hp=g.maxHp;g.cooldown=stats(s).interval;g.total=duration(s,g,t);g.remaining=g.total;
+          g.state='clear';g.strikes=0;g.maxHp=health(s);g.hp=g.maxHp;g.cooldown=stats(s).interval;g.total=duration(s,g,t);g.remaining=g.total;
         }
       }else{
         g.heading=unit(dest.p.map((n,i)=>n-g.p[i]*Math.cos(d)));g.gait=(g.gait||0)+step*Math.sqrt(mapScale(s.map));g.p=mix(g.p,dest.p,step/d);
@@ -98,12 +100,12 @@ export const tick=(s,dt,emit=()=>{},random=Math.random)=>{
         const critical=random()<a.crit,roll=Math.min(1-Number.EPSILON,Math.max(0,random()));
         const damage=(a.minDamage+Math.floor(roll*(a.maxDamage-a.minDamage+1)))*(critical?2:1);
         g.hp=Math.max(0,g.hp-damage);g.cooldown+=a.interval;
-        g.recoveryDuration=attackTiming(s).recovery;g.recovery=g.recoveryDuration;
+        g.strikes=(g.strikes||0)+1;g.recovery=0;g.recoveryDuration=0;
         emit('hit',{p:[...g.p],damage,critical,groupId:g.id,targetId:t.id});
       }
       g.total=g.maxHp/(a.damage*a.attack*(1+a.crit));g.remaining=g.total*g.hp/g.maxHp;
       if(g.hp<=0){
-        t.done++;t.reserved=null;s.cleared++;g.carried=reward(s,t);g.state='return';g.target=null;emit('clear',t);
+        g.recoveryDuration=attackTiming(s).recovery;g.recovery=g.recoveryDuration;t.done++;t.reserved=null;s.cleared++;g.carried=reward(s,t);g.state='return';g.target=null;emit('clear',t);
       }
     }
   }
