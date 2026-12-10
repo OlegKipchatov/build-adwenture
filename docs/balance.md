@@ -1,4 +1,4 @@
-# Economy revision 5
+# Economy revision 6
 
 ## Combat
 
@@ -9,7 +9,7 @@ All four training tracks apply to all existing and future groups. Levels begin a
 - Each critical upgrade adds 2 percentage points; maximum 100% at level 51. A critical hit doubles the rolled damage.
 - The first attack occurs after a full attack interval, not immediately on arrival.
 - Movement gains 2% of its base per level, capped at 10×.
-- First-world monster HP is 6. Cave-floor HP is 24 × 1.6 ^ cleared floors. HP multiplies by 4 per world.
+- Every monster skin in a given world has identical maximum HP: 6 × 4 ^ (world − 1). Random damage and critical hits may produce different hit counts. Caves and cave-floor difficulty are removed.
 
 ## Prices and income
 
@@ -17,7 +17,7 @@ Training prices: ceil(base × 1.07 ^ purchased levels × (1 − discount)), at l
 
 This retains the AdVenture Capitalist geometric-price/linear-output/milestone model described by Anthony Pecorella: https://www.sirpinski.com/the-math-of-idle-games-part-i/. Combat ranges, base prices, caps and world rewards are adaptations for this game.
 
-New runs start at zero gold with one free group. Base first-world rewards: one coin per monster camp, five times the one-based cave-floor number for a cave floor. World income multiplies by 10 per world; the gold legacy perk adds 20% per level. Fractional bonus coins are retained. Entering a new world grants no free coins.
+New runs start at zero gold with one free group. Base first-world reward: one coin per monster camp. Gold is awarded immediately and the group continues to the nearest free enemy. World income multiplies by 10 per world; the gold legacy perk adds 20% per level. Fractional bonus coins are retained. Entering a new world grants no free coins.
 
 ## Prestige
 
@@ -33,10 +33,10 @@ Gold and discount perks affect the current run immediately. Starting-level and s
 
 ## World sizes
 
-World 1: 60 caves, 180 monster camps. World 2: 600 caves, 1800 camps. Each subsequent world doubles the number of targets. World travel distance grows with the square root of the size factor. Caves gain floors with world number. Larger worlds allow a higher gesture zoom limit and draw smaller icons at overview scale.
+World 1: 180 monster camps. World 2: 1800 camps. Each subsequent world doubles the number of targets. World travel distance grows with the square root of the size factor. There are no caves or dungeon floors. Larger worlds allow a higher gesture zoom limit and draw smaller icons at overview scale.
 
 ## Migration and validation
 
-Versions 2–4 migrate to 5 while preserving balances, purchased levels, crown perks, settlements, cleared nodes and active target reservations. Active enemy HP is rescaled to retain the same damage fraction. Missing legacy discount levels default to zero. Missing targets are added when the new world size is larger. Completed former worlds remain credited by world index.
+Versions 2–5 migrate to 6 while preserving balances, purchased levels, crown perks, settlements, cleared monsters and valid monster reservations. Cave nodes are removed and their assigned groups become idle. Previously carried loot is credited once. Active enemy HP is rescaled to retain the same damage fraction. Missing legacy discount levels default to zero. Missing monster targets are added when necessary. New groups spawn at the most recently founded settlement. Completed former worlds remain credited by world index.
 
-Run: node tests/simulation.mjs; node tests/balance.mjs. The second test is a purchasing-policy pacing probe, not a prediction of human behavior. Its deterministic first-world run took about 26 minutes with the revision-5 values.
+Run: node tests/simulation.mjs; node tests/balance.mjs. The second test is a purchasing-policy pacing probe, not a prediction of human behavior. Its deterministic first-world run takes about 12 minutes with the revision-6 values.

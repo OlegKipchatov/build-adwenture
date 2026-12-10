@@ -9,3 +9,9 @@ Unaffordable buttons stay focusable and use aria-disabled rather than native dis
 Viewport sizing uses dynamic viewport units and safe-area insets. Two-finger and wheel zoom remain on the canvas. No map-control buttons, pause, expedition list or route lines were added.
 
 Verified in browser: hold shows 2–7 → 3–9 without changing level or spending; short activation upgrades to level 3; keyboard focus on critical chance shows 0% → 2%.
+
+## Combat and travel animation
+
+Travel gait advances with actual distance travelled; hero legs and arms alternate, the body bobs, and the flag sways. The projected travel heading controls facing, including after rotating the globe. Each confirmed hit starts a timed sword swing, lunge and slash arc. A killing hit keeps a short recovery pose before the next journey. Monsters lunge during combat and react to confirmed hits with recoil and a brief flash. Death particles fade after the monster is removed. Combat particles and hit effects are transient, bounded and cleared after their lifetime.
+
+Selecting a monster shows current and maximum HP. All six skins use the same maximum HP within a world. Cave drawing, selection and labels have been removed.
