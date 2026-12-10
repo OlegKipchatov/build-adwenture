@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import * as THREE from '../dist/vendor/three.module.js';
+import { createHeroRig, animateHero, createMonsterRig, animateMonster, createRigBatch, MODEL_SIZE } from '../dist/models-3d.js';
+import { fresh, stats, attackPose } from '../dist/engine.js';
+import { terrainHeight } from '../dist/renderer-3d.js';
+
+const hero = createHeroRig();
+const s = fresh(), g = s.groups[0];
+g.state = 'out'; g.gait = .05;
+animateHero(hero, g, { phase: 'ready', progress: 0 }, 1);
+assert(Math.abs(hero.leftLeg.rotation.x) > .3);
+assert.equal(hero.leftLeg.rotation.x, -hero.rightLeg.rotation.x);
+assert.deepEqual(hero.root.scale.toArray(), [1, 1, 1], 'Бег не увеличивает модель');
+const modelScale = [...hero.root.scale.toArray()];
+g.state = 'clear'; g.cooldown = stats(s).interval;
+animateHero(hero, g, attackPose(s, g), 2);
+const firstArm = hero.rightArm.rotation.x;
+g.cooldown = stats(s).interval * .35;
+animateHero(hero, g, attackPose(s, g), 3);
+assert(hero.rightArm.rotation.x < firstArm, 'В замахе рука поднимает меч');
+const windupArm = hero.rightArm.rotation.x;
+g.cooldown = stats(s).interval * .04;
+animateHero(hero, g, attackPose(s, g), 4);
+assert(hero.rightArm.rotation.x > windupArm, 'Во взмахе рука идёт вперёд');
+assert.deepEqual(hero.root.scale.toArray(), modelScale, 'Бой не увеличивает модель');
+g.carried = 1; animateHero(hero, g, { phase: 'ready', progress: 0 }, 5); assert.equal(hero.bag.scale.x, 1);
+g.carried = 0; animateHero(hero, g, { phase: 'ready', progress: 0 }, 5); assert.equal(hero.bag.scale.x, 0);
+hero.root.updateMatrixWorld(true);
+const heroBounds = new THREE.Box3().setFromObject(hero.root).getSize(new THREE.Vector3());
+assert(heroBounds.x > .1 && heroBounds.y > .25 && heroBounds.z > .04);
+assert.equal(MODEL_SIZE.heroHeight, .37);
+
+for (let skin = 0; skin < 6; skin++) {
+  const rig = createMonsterRig(skin);
+  animateMonster(rig, 1, false, -1, -1); rig.root.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(rig.root).getSize(new THREE.Vector3());
+  assert(bounds.x > .04 && bounds.y > .04 && bounds.z > .04, `Облик ${skin} должен иметь объём по всем осям`);
+  rig.root.traverse(node => { assert(!node.isSprite, 'Монстры состоят из объёмных мешей, а не спрайтов'); });
+  animateMonster(rig, 1, true, .12, -1); assert(rig.body.rotation.x < 0, 'Есть реакция на попадание');
+  animateMonster(rig, 1, false, -1, .2); assert(rig.body.scale.x < 1, 'Гибель анимируется');
+}
+const parent = new THREE.Group();
+const small = createRigBatch(createMonsterRig(2), 180, parent);
+const large = createRigBatch(createMonsterRig(2), 1800, parent);
+assert.equal(small.meshes.length, large.meshes.length, 'Число батчей не растёт вместе с числом врагов');
+large.set(0, new THREE.Matrix4().makeTranslation(1, 2, 3)); large.flush();
+assert.equal(large.meshes[0].count, 1800); small.dispose(); large.dispose(); assert.equal(parent.children.length, 0);
+assert.equal(terrainHeight([0, 0, 1], 1), terrainHeight([0, 0, 1], 1));
+console.log('Проверено: объём моделей, один герой на группу, бег и замах, постоянный масштаб, мешок, реакция/гибель и инстансинг 180/1800 врагов.');
+animateHero(hero,g,{phase:'swing',progress:1,first:false},6);const contact=[hero.rightArm.rotation.x,hero.sword.rotation.x,hero.torso.rotation.y,hero.torso.rotation.x];animateHero(hero,g,{phase:'windup',progress:0,first:false},6);const nextCycle=[hero.rightArm.rotation.x,hero.sword.rotation.x,hero.torso.rotation.y,hero.torso.rotation.x];contact.forEach((v,i)=>assert(Math.abs(v-nextCycle[i])<1e-10,'Повторный замах продолжает позу попадания без скачка'));

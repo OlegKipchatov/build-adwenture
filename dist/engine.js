@@ -1,3 +1,6 @@
+import { nearestTargetByRoute } from './target-selection.js';
+import { nearestNavigable, spawnOnLand, findRoute, advanceRoute } from './navigation.js';
+export const worldKey=s=>s.worldSeed||s.map;
 export const unit=p=>{const n=Math.hypot(...p);return p.map(v=>v/n);};
 export const point=(lat,lon)=>[Math.cos(lat)*Math.sin(lon),Math.sin(lat),Math.cos(lat)*Math.cos(lon)];
 export const distance=(a,b)=>Math.acos(Math.max(-1,Math.min(1,a.reduce((v,n,i)=>v+n*b[i],0))));
@@ -21,10 +24,10 @@ export const townCost=s=>Math.ceil(25*Math.pow(COST_GROWTH,s.towns.length-1));
 export const worldProgress=s=>{const total=s.targets.reduce((n,t)=>n+t.floors,0);return total?s.targets.reduce((n,t)=>n+Math.min(t.done,t.floors),0)/total:0;};
 export const crowns=s=>{const progress=worldProgress(s),factor=worldProfit(s.map),previous=s.map>1?150*(factor-1)/9:0;return Math.floor(previous+Math.floor(progress*100+1e-8)*factor+(progress>=1?50*factor:0)+1e-8);};
 export const monsterCount=map=>180*mapScale(map);
-const newTarget=(s,i)=>{const count=monsterCount(s.map),lat=Math.asin(1-2*(i+.5)/count)*.93,lon=i*2.399963+1.55;return{id:'m'+i,kind:'monster',p:point(lat,lon),floors:1,skin:(i+s.map-1)%6,done:0,reserved:null};};
+const newTarget=(s,i)=>({id:'m'+i,kind:'monster',p:spawnOnLand(i,worldKey(s)),floors:1,skin:(i+s.map-1)%6,done:0,reserved:null});
 export const expandMap=s=>{const ids=new Set(s.targets.map(t=>t.id));for(let i=0;i<monsterCount(s.map);i++)if(!ids.has('m'+i))s.targets.push(newTarget(s,i));s.targets.forEach(t=>{if(!Number.isInteger(t.skin))t.skin=(Number(t.id.slice(1))+s.map-1)%6;});};
 export const migrate=old=>{
-  if(!old||![2,3,4,5,6,7].includes(old.version))return fresh();
+  if(!old||![2,3,4,5,6,7,8,9,10,11].includes(old.version))return fresh();
   old.perks={level:0,groups:0,gold:0,discount:0,...old.perks};
   if(!old.training){const level=Math.max(1+old.perks.level,...old.groups.map(g=>g.level||1));old.training={damage:level,attack:1,crit:1,move:1};}
   if(old.version<7){
@@ -41,14 +44,21 @@ export const migrate=old=>{
     for(const t of old.targets)if(t.reserved&&!old.groups.some(g=>g.id===t.reserved&&g.target===t.id&&g.state==='clear'))t.reserved=null;
     old.cleared=old.targets.reduce((n,t)=>n+t.done,0);
   }
-  old.version=7;for(const g of old.groups)delete g.level;return old;
+  if(old.version<11||!old.worldSeed){
+    old.worldSeed=newWorldSeed();
+    old.towns=old.towns.map(t=>({...t,p:nearestNavigable(t.p,worldKey(old))}));
+    old.targets=old.targets.map((t,i)=>({...t,p:spawnOnLand(i,worldKey(old))}));
+    for(const g of old.groups){g.p=nearestNavigable(g.p,worldKey(old));if(g.state==='clear'){const t=old.targets.find(t=>t.id===g.target);if(t)g.p=[...t.p];}g.route=null;g.routeIndex=0;g.routeTarget=null;g.returnBaseId=null;}
+  }
+  old.version=11;for(const g of old.groups)delete g.level;return old;
 };
 
 export const reward=(s,t)=>Math.round(worldProfit(s.map)*(1+s.perks.gold*.2)*100)/100;
 const nearest=(p,list)=>{let best=null,score=-Infinity;for(const t of list){const dot=p[0]*t.p[0]+p[1]*t.p[1]+p[2]*t.p[2];if(dot>score){best=t;score=dot;}}return best;};
 export const addGroup=s=>{const id=s.nextId++;s.groups.push({id,p:[...s.towns[s.towns.length-1].p],state:'idle',target:null,remaining:0,carried:0,recovery:0,baseId:s.towns[s.towns.length-1].id});};
-export const makeMap=s=>{s.towns=[{id:'home',p:point(.12,0)}];s.targets=[];expandMap(s);s.groups.forEach(g=>Object.assign(g,{p:[...s.towns[0].p],state:'idle',target:null,carried:0,remaining:0,recovery:0,recoveryDuration:0,baseId:s.towns[0].id}));};
-export const fresh=(perks={level:0,groups:0,gold:0,discount:0},bank=0)=>{const s={version:7,training:{damage:1+perks.level,attack:1,crit:1,move:1},map:1,gold:0,bank,perks:{level:0,groups:0,gold:0,discount:0,...perks},earned:0,cleared:0,nextId:1,groups:[],towns:[],targets:[]};makeMap(s);for(let i=0;i<1+perks.groups;i++)addGroup(s);return s;};
+export const newWorldSeed=()=>1000+Math.floor(Math.random()*2147482000);
+export const makeMap=(s,seed=newWorldSeed())=>{s.worldSeed=seed;s.towns=[{id:'home',p:nearestNavigable(point(.12,0),worldKey(s))}];s.targets=[];expandMap(s);s.groups.forEach(g=>Object.assign(g,{p:[...s.towns[0].p],state:'idle',target:null,carried:0,remaining:0,recovery:0,recoveryDuration:0,baseId:s.towns[0].id,route:null,routeIndex:0,routeTarget:null,returnBaseId:null,returnTownCount:0}));};
+export const fresh=(perks={level:0,groups:0,gold:0,discount:0},bank=0)=>{const s={version:11,training:{damage:1+perks.level,attack:1,crit:1,move:1},map:1,gold:0,bank,perks:{level:0,groups:0,gold:0,discount:0,...perks},earned:0,cleared:0,nextId:1,groups:[],towns:[],targets:[]};makeMap(s);for(let i=0;i<1+perks.groups;i++)addGroup(s);return s;};
 export const nextMap=s=>{s.map++;makeMap(s);};
 export const complete=s=>s.targets.every(t=>t.done>=t.floors)&&s.groups.every(g=>g.state==='idle'&&g.carried===0);
 export const attackTiming=s=>{const interval=stats(s).interval;return{windup:interval*.7,swing:interval*.3,recovery:Math.min(.18,interval*.15)};};
@@ -69,27 +79,30 @@ export const tick=(s,dt,emit=()=>{},random=Math.random)=>{
       const base=nearest(g.p,s.towns);
       if(distance(g.p,base.p)>.001||g.carried>0){g.state='return';g.target=null;continue;}
       g.baseId=base.id;
-      const t=nearest(base.p,s.targets.filter(t=>t.done<t.floors&&!t.reserved));
-      if(t){t.reserved=g.id;g.target=t.id;g.state='out';}
+      const selected=nearestTargetByRoute(s,base);
+      if(selected){const t=selected.target;t.reserved=g.id;g.target=t.id;g.state='out';g.route=selected.route;g.routeIndex=0;g.routeTarget='enemy:'+t.id;}
       continue;
     }
     const t=s.targets.find(t=>t.id===g.target);
     if(g.state==='out'||g.state==='return'){
       if(g.state==='return'&&g.recovery>0)continue;
-      const dest=g.state==='return'?nearest(g.p,s.towns):t;
+      if(g.state==='return'&&(!g.returnBaseId||g.returnTownCount!==s.towns.length||!s.towns.some(base=>base.id===g.returnBaseId))){g.returnBaseId=nearest(g.p,s.towns).id;g.returnTownCount=s.towns.length;}
+      const dest=g.state==='return'?s.towns.find(base=>base.id===g.returnBaseId):t;
       if(!dest){g.state='return';g.target=null;continue;}
-      const d=distance(g.p,dest.p),step=dt*stats(s).move/Math.sqrt(mapScale(s.map));
-      if(d<=step+.001){
-        g.p=[...dest.p];
+      const routeTarget=(g.state==='return'?'base:':'enemy:')+dest.id;
+      if(!g.route||g.routeTarget!==routeTarget){g.route=findRoute(g.p,dest.p,worldKey(s));g.routeIndex=0;g.routeTarget=routeTarget;}
+      if(!g.route){if(g.state==='out'){if(t)t.reserved=null;g.state='return';g.target=null;}continue;}
+      const move=advanceRoute(g.p,g.route,g.routeIndex,dt*stats(s).move/Math.sqrt(mapScale(s.map)));
+      g.p=move.p;g.routeIndex=move.index;if(move.heading)g.heading=move.heading;g.gait=(g.gait||0)+move.moved*Math.sqrt(mapScale(s.map));
+      if(move.arrived){
+        g.route=null;g.routeIndex=0;g.routeTarget=null;
         if(g.state==='return'){
           const value=g.carried||0;
           if(value>0){s.gold+=value;s.earned+=value;emit('deposit',{value,p:[...dest.p],groupId:g.id,baseId:dest.id});}
-          g.carried=0;g.baseId=dest.id;g.state='idle';g.target=null;
+          g.carried=0;g.baseId=dest.id;g.returnBaseId=null;g.state='idle';g.target=null;
         }else{
           g.state='clear';g.strikes=0;g.maxHp=health(s);g.hp=g.maxHp;g.cooldown=stats(s).interval;g.total=duration(s,g,t);g.remaining=g.total;
         }
-      }else{
-        g.heading=unit(dest.p.map((n,i)=>n-g.p[i]*Math.cos(d)));g.gait=(g.gait||0)+step*Math.sqrt(mapScale(s.map));g.p=mix(g.p,dest.p,step/d);
       }
       continue;
     }
@@ -105,7 +118,7 @@ export const tick=(s,dt,emit=()=>{},random=Math.random)=>{
       }
       g.total=g.maxHp/(a.damage*a.attack*(1+a.crit));g.remaining=g.total*g.hp/g.maxHp;
       if(g.hp<=0){
-        g.recoveryDuration=attackTiming(s).recovery;g.recovery=g.recoveryDuration;t.done++;t.reserved=null;s.cleared++;g.carried=reward(s,t);g.state='return';g.target=null;emit('clear',t);
+        g.recoveryDuration=attackTiming(s).recovery;g.recovery=g.recoveryDuration;t.done++;t.reserved=null;s.cleared++;g.carried=reward(s,t);g.state='return';g.target=null;g.returnBaseId=nearest(g.p,s.towns).id;g.returnTownCount=s.towns.length;emit('clear',t);
       }
     }
   }
