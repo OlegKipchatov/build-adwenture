@@ -1,3 +1,4 @@
+import { nearestTargetByRoute } from './target-selection.js';
 import { nearestNavigable, spawnOnLand, findRoute, advanceRoute } from './navigation.js';
 export const worldKey=s=>s.worldSeed||s.map;
 export const unit=p=>{const n=Math.hypot(...p);return p.map(v=>v/n);};
@@ -78,8 +79,8 @@ export const tick=(s,dt,emit=()=>{},random=Math.random)=>{
       const base=nearest(g.p,s.towns);
       if(distance(g.p,base.p)>.001||g.carried>0){g.state='return';g.target=null;continue;}
       g.baseId=base.id;
-      const t=nearest(base.p,s.targets.filter(t=>t.done<t.floors&&!t.reserved));
-      if(t){t.reserved=g.id;g.target=t.id;g.state='out';}
+      const selected=nearestTargetByRoute(s,base);
+      if(selected){const t=selected.target;t.reserved=g.id;g.target=t.id;g.state='out';g.route=selected.route;g.routeIndex=0;g.routeTarget='enemy:'+t.id;}
       continue;
     }
     const t=s.targets.find(t=>t.id===g.target);

@@ -18,7 +18,8 @@
     "pretest:3d": "npm run prepare:vendor",
     "test:navigation": "node tests/navigation.mjs",
     "test:landscape": "node tests/landscape.mjs",
-    "test:nature": "node tests/nature.mjs"
+    "test:nature": "node tests/nature.mjs",
+    "test:targets": "node tests/target-selection.mjs"
   },
   "dependencies": {
     "three": "0.187.0"
