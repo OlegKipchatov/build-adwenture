@@ -7,3 +7,9 @@
 .hud{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}.hud .brand{justify-self:start;min-width:0}.hud .wallet{justify-self:center}.hud #help{justify-self:end}.wallet b{max-width:7ch;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:480px){.hud{left:16px;right:16px}.brand h1{font-size:23px}.brand h1 span{display:none}.wallet{padding-left:9px;padding-right:3px}.wallet b{font-size:15px;margin-left:5px;margin-right:5px;max-width:5ch}.wallet>button{margin-left:3px;padding-left:7px;padding-right:6px}.gold{font-size:17px}}
 @media(max-width:360px){.brand h1{font-size:20px}.wallet b{font-size:14px;max-width:4ch}.wallet{padding-left:7px}.round{width:36px;height:36px;min-height:36px}}
+#loading:not([hidden]){position:fixed;inset:0;display:grid;place-content:center;justify-items:center;z-index:999;background:radial-gradient(ellipse at center,#153636,#09171d 68%);color:#ede9d8;text-align:center}
+#loading i:not([hidden]){position:relative;display:grid;place-items:center;width:68px;height:68px;border:1px solid #e8c78844;border-radius:50%;color:#e8c788;font:32px Georgia}
+#loading i:before{content:'';position:absolute;inset:-1px;border-radius:50%;border:2px solid transparent;border-top-color:#e8c788;animation:orbit 1.15s linear infinite;will-change:transform}
+#loading p{margin:22px 12px;font:22px Georgia,serif}
+@keyframes orbit{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#loading i:before{animation:none}}

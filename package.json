@@ -21,7 +21,8 @@
     "test:nature": "node tests/nature.mjs",
     "test:targets": "node tests/target-selection.mjs",
     "build:miniatures": "node scripts/export-miniatures.mjs",
-    "test:miniatures": "npm run build:miniatures && node tests/miniatures.mjs"
+    "test:miniatures": "npm run build:miniatures && node tests/miniatures.mjs",
+    "test:render": "node tests/render-policy.mjs"
   },
   "dependencies": {
     "three": "0.187.0"
