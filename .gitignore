@@ -6,3 +6,5 @@ node_modules/
 *.tar.gz
 
 dist/vendor/
+
+dist/art-lab/assets/

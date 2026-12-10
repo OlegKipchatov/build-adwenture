@@ -13,13 +13,15 @@
     "test:balance": "node tests/balance.mjs",
     "prepare:vendor": "node scripts/prepare-vendor.mjs",
     "predev": "npm run prepare:vendor",
-    "build": "npm run prepare:vendor",
+    "build": "npm run prepare:vendor && npm run build:miniatures",
     "test:3d": "node tests/renderer-3d.mjs",
     "pretest:3d": "npm run prepare:vendor",
     "test:navigation": "node tests/navigation.mjs",
     "test:landscape": "node tests/landscape.mjs",
     "test:nature": "node tests/nature.mjs",
-    "test:targets": "node tests/target-selection.mjs"
+    "test:targets": "node tests/target-selection.mjs",
+    "build:miniatures": "node scripts/export-miniatures.mjs",
+    "test:miniatures": "npm run build:miniatures && node tests/miniatures.mjs"
   },
   "dependencies": {
     "three": "0.187.0"
